@@ -10,6 +10,7 @@ import org.apereo.cas.authentication.DefaultAuthenticationBuilder;
 import org.apereo.cas.authentication.DefaultAuthenticationHandlerExecutionResult;
 import org.apereo.cas.authentication.RememberMeCredential;
 import org.apereo.cas.authentication.principal.PrincipalFactory;
+import org.apereo.cas.authentication.principal.Service;
 import org.apereo.cas.authentication.principal.ServiceFactory;
 import org.apereo.cas.ticket.AuthenticationAwareTicket;
 import org.apereo.cas.ticket.RenewableServiceTicket;
@@ -38,6 +39,8 @@ import org.springframework.beans.factory.ObjectProvider;
  */
 @RequiredArgsConstructor
 public class ServiceTicketCompactor implements TicketCompactor<ServiceTicket> {
+    private static final int TENANT_INDEX = 6;
+
     private final ObjectProvider<@NonNull TicketFactory> ticketFactory;
     private final ServiceFactory serviceFactory;
     private final PrincipalFactory principalFactory;
@@ -62,6 +65,7 @@ public class ServiceTicketCompactor implements TicketCompactor<ServiceTicket> {
         } else {
             builder.append(DELIMITER).append('*').append(DELIMITER).append('0');
         }
+        compactTenant(builder, ticket);
         return builder.toString();
     }
 
@@ -74,7 +78,7 @@ public class ServiceTicketCompactor implements TicketCompactor<ServiceTicket> {
     public Ticket expand(final String ticketId) throws Throwable {
         val structure = parse(ticketId);
 
-        val service = serviceFactory.createService(structure.ticketElements().get(CompactTicketIndexes.SERVICE.getIndex()));
+        val service = expandService(serviceFactory, structure, TENANT_INDEX);
         val credentialsProvided = BooleanUtils.toBoolean(structure.ticketElements().get(3));
         val authentication = expandAuthentication(principalFactory, structure);
         val serviceTicketFactory = (ServiceTicketFactory) ticketFactory.getObject().get(getTicketType());
@@ -82,6 +86,37 @@ public class ServiceTicketCompactor implements TicketCompactor<ServiceTicket> {
         serviceTicket.setExpirationPolicy(new FixedInstantExpirationPolicy(structure.expirationTime()));
         serviceTicket.setCreationTime(DateTimeUtils.zonedDateTimeOf(structure.creationTime()));
         return serviceTicket;
+    }
+
+    /**
+     * Append the tenant of the ticket as the last field, when the ticket has one.
+     * Tickets compacted without it still expand, as tickets without a tenant.
+     *
+     * @param builder the builder
+     * @param ticket  the ticket
+     */
+    static void compactTenant(final StringBuilder builder, final Ticket ticket) {
+        if (StringUtils.isNotBlank(ticket.getTenantId())) {
+            builder.append(DELIMITER).append(ticket.getTenantId());
+        }
+    }
+
+    /**
+     * Create the service of a compacted ticket, with the tenant recorded at the given position, if any.
+     * Tickets created through the ticket factories take their tenant from this service.
+     *
+     * @param serviceFactory the service factory
+     * @param structure      the compacted ticket
+     * @param tenantIndex    the position of the tenant
+     * @return the service
+     */
+    static Service expandService(final ServiceFactory serviceFactory, final CompactTicket structure, final int tenantIndex) {
+        val service = serviceFactory.createService(structure.ticketElements().get(CompactTicketIndexes.SERVICE.getIndex()));
+        if (service != null && structure.ticketElements().size() > tenantIndex
+            && StringUtils.isNotBlank(structure.ticketElements().get(tenantIndex))) {
+            service.setTenant(structure.ticketElements().get(tenantIndex));
+        }
+        return service;
     }
 
     protected StringBuilder compactAuthenticationAttempt(final AuthenticationAwareTicket authenticationAwareTicket) {

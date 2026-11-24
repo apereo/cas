@@ -41,6 +41,8 @@ import org.springframework.util.Assert;
  */
 @RequiredArgsConstructor
 public class ProxyTicketCompactor implements TicketCompactor<ProxyTicket> {
+    private static final int TENANT_INDEX = 5;
+
     private final ObjectProvider<@NonNull TicketFactory> ticketFactory;
     private final ServiceFactory serviceFactory;
     private final PrincipalFactory principalFactory;
@@ -52,6 +54,7 @@ public class ProxyTicketCompactor implements TicketCompactor<ProxyTicket> {
         val proxyTicket = (ProxyTicket) ticket;
         builder.append(DELIMITER).append(proxyTicket.getService().getShortenedId());
         builder.append(compactAuthenticationAttempt(proxyTicket).toString());
+        ServiceTicketCompactor.compactTenant(builder, ticket);
         return builder.toString();
     }
 
@@ -63,7 +66,7 @@ public class ProxyTicketCompactor implements TicketCompactor<ProxyTicket> {
     @Override
     public Ticket expand(final String ticketId) throws Throwable {
         val structure = parse(ticketId);
-        val service = serviceFactory.createService(structure.ticketElements().get(CompactTicketIndexes.SERVICE.getIndex()));
+        val service = ServiceTicketCompactor.expandService(serviceFactory, structure, TENANT_INDEX);
         val authentication = expandAuthentication(principalFactory, structure);
         val serviceTicketFactory = (ServiceTicketFactory) ticketFactory.getObject().get(ServiceTicket.class);
         val serviceTicket = serviceTicketFactory.create(service, authentication, false, ServiceTicket.class);

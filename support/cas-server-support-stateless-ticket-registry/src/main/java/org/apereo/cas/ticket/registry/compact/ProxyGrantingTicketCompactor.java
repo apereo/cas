@@ -37,6 +37,8 @@ import org.springframework.beans.factory.ObjectProvider;
  */
 @RequiredArgsConstructor
 public class ProxyGrantingTicketCompactor implements TicketCompactor<ProxyGrantingTicket> {
+    private static final int TENANT_INDEX = 5;
+
     private final ObjectProvider<@NonNull TicketFactory> ticketFactory;
     private final ServiceFactory serviceFactory;
     private final PrincipalFactory principalFactory;
@@ -46,6 +48,7 @@ public class ProxyGrantingTicketCompactor implements TicketCompactor<ProxyGranti
         val proxyGrantingTicket = (ProxyGrantingTicket) ticket;
         builder.append(DELIMITER).append(proxyGrantingTicket.getProxiedBy().getShortenedId());
         builder.append(compactAuthenticationAttempt(proxyGrantingTicket).toString());
+        ServiceTicketCompactor.compactTenant(builder, ticket);
         return builder.toString();
     }
 
@@ -60,7 +63,7 @@ public class ProxyGrantingTicketCompactor implements TicketCompactor<ProxyGranti
         val proxyGrantingTicketFactory = (ProxyGrantingTicketFactory) ticketFactory.getObject().get(getTicketType());
         val authentication = expandAuthentication(principalFactory, structure);
         val serviceTicketFactory = (ServiceTicketFactory) ticketFactory.getObject().get(ServiceTicket.class);
-        val service = serviceFactory.createService(structure.ticketElements().get(CompactTicketIndexes.SERVICE.getIndex()));
+        val service = ServiceTicketCompactor.expandService(serviceFactory, structure, TENANT_INDEX);
         val serviceTicket = serviceTicketFactory.create(service, authentication, false, ServiceTicket.class);
         
         val proxyGrantingTicket = proxyGrantingTicketFactory.create(serviceTicket, authentication);
