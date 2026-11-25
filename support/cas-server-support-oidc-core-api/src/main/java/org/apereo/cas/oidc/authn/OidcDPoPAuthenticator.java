@@ -17,7 +17,10 @@ import com.nimbusds.oauth2.sdk.dpop.verifiers.DPoPIssuer;
 import com.nimbusds.oauth2.sdk.dpop.verifiers.DPoPTokenRequestVerifier;
 import com.nimbusds.oauth2.sdk.id.ClientID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import lombok.val;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.jooq.lambda.Unchecked;
 import org.pac4j.core.context.CallContext;
 import org.pac4j.core.context.WebContext;
@@ -36,7 +39,10 @@ import java.util.stream.Collectors;
  * @since 6.6.0
  */
 @RequiredArgsConstructor
+@Slf4j
 public class OidcDPoPAuthenticator implements Authenticator {
+    private static final String AUTHENTICATION_METHOD_NONE = "none";
+
     protected final OidcServerDiscoverySettings oidcServerDiscoverySettings;
 
     protected final ServicesManager servicesManager;
@@ -57,6 +63,10 @@ public class OidcDPoPAuthenticator implements Authenticator {
         val clientId = webContext.getRequestParameter(OAuth20Constants.CLIENT_ID).orElseThrow();
         val registeredService = (OidcRegisteredService)
             OAuth20Utils.getRegisteredOAuthServiceByClientId(servicesManager, clientId);
+        if (registeredService == null || !isPublicClient(registeredService)) {
+            LOGGER.debug("Client [{}] is not a public client and is not authenticated by its DPoP proof", clientId);
+            return Optional.empty();
+        }
         val audit = AuditableContext.builder()
             .registeredService(registeredService)
             .build();
@@ -81,12 +91,36 @@ public class OidcDPoPAuthenticator implements Authenticator {
         return verifier.verify(dPopIssuer, signedProof, null);
     }
 
+    /**
+     * Only a public client, which has no secret and no token endpoint authentication method other than {@code none},
+     * may be authenticated by its DPoP proof: the proof is signed with a key of the client's own choosing, so it proves
+     * nothing about the client. Any other client must authenticate as it is registered to.
+     *
+     * @param registeredService the client named by the request
+     * @return true when the client is public
+     */
+    protected boolean isPublicClient(final OidcRegisteredService registeredService) {
+        val authenticationMethod = registeredService.getTokenEndpointAuthenticationMethod();
+        return !OAuth20Utils.doesServiceNeedAuthentication(registeredService)
+            && (StringUtils.isBlank(authenticationMethod) || Strings.CI.equals(authenticationMethod, AUTHENTICATION_METHOD_NONE));
+    }
+
+    /**
+     * Build the profile of the public client from the verified proof. The profile records the proof and the thumbprint
+     * of its key, from which the issued token is bound to that key, and nothing else of the proof: its claims are
+     * whatever the client wants, and a claim such as {@code client_id} would otherwise stand in for the client.
+     *
+     * @param credentials  the credentials
+     * @param dPopProof    the verified proof
+     * @param clientId     the client
+     * @param confirmation the thumbprint of the proof's key
+     * @return the credentials with the profile
+     * @throws Throwable when the profile cannot be built
+     */
     protected Optional<Credentials> buildUserProfile(final Credentials credentials, final String dPopProof,
                                                      final String clientId, final JWKThumbprintConfirmation confirmation) throws Throwable {
-        val signedProof = getSignedProofOfPosessionJwt(dPopProof);
         val userProfile = new CommonProfile(true);
         userProfile.setId(clientId);
-        userProfile.addAttributes(signedProof.getJWTClaimsSet().getClaims());
         userProfile.addAttribute(OAuth20Constants.DPOP, dPopProof);
         userProfile.addAttribute(OAuth20Constants.DPOP_CONFIRMATION, confirmation.getValue().toString());
         credentials.setUserProfile(userProfile);
