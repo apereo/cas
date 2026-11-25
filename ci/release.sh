@@ -52,7 +52,7 @@ function publish {
     ./gradlew assemble publishAggregationToCentralPortal \
       --parallel --no-daemon --no-configuration-cache -x test -x check \
       -DskipAot=true -DpublishReleases=true --stacktrace -DprivateRelease=${privateRelease} \
-      -DrepositoryUsername="$REPOSITORY_USER" -DrepositoryPassword="$REPOSITORY_PWD"
+      -DrepositoryUsername="$REPOSITORY_USER" -DrepositoryPassword="$REPOSITORY_PWD" --info
     if [ $? -ne 0 ]; then
         printred "Publishing Apereo CAS failed."
         exit 1
