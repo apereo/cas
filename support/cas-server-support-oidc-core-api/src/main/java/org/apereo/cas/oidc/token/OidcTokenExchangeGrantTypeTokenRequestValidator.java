@@ -60,9 +60,23 @@ public class OidcTokenExchangeGrantTypeTokenRequestValidator extends OAuth20Toke
         return super.validateInternal(request, response, grantType, uProfile);
     }
 
+    /**
+     * Whether the audience names a registered application or this OpenID provider, by its issuer, as native SSO
+     * token exchange requests do (OpenID Connect Native SSO for Mobile Apps 1.0, section 4.1).
+     *
+     * @param audience the requested audience
+     * @return true/false
+     */
+    @Override
+    protected boolean isRegisteredAudience(final String audience) {
+        return audience.equals(getConfigurationContext().getObject().getIssuerService().determineIssuer(Optional.empty()))
+            || super.isRegisteredAudience(audience);
+    }
+
     @Override
     protected OAuthRegisteredService extractRegisteredService(final String subjectTokenType,
-                                                              final String subjectToken)
+                                                              final String subjectToken,
+                                                              final OAuth20UserProfile userProfile)
             throws Exception {
         val configurationContext = getConfigurationContext().getObject();
 
@@ -75,6 +89,6 @@ public class OidcTokenExchangeGrantTypeTokenRequestValidator extends OAuth20Toke
             service.getAttributes().put(OAuth20Constants.CLIENT_ID, List.of(clientIdInIdToken));
             return OAuth20Utils.getRegisteredOAuthServiceByClientId(configurationContext.getServicesManager(), clientIdInIdToken);
         }
-        return super.extractRegisteredService(subjectTokenType, subjectToken);
+        return super.extractRegisteredService(subjectTokenType, subjectToken, userProfile);
     }
 }

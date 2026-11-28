@@ -997,10 +997,12 @@ async function verifyAdditionalPolicyTypesRoundTrip(page) {
             "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
             allowedTokenTypes: ["java.util.HashSet", ["urn:ietf:params:oauth:token-type:access_token"]],
             allowedActorTokenTypes: ["java.util.HashSet", ["urn:ietf:params:oauth:token-type:jwt"]],
+            allowedClientIds: ["java.util.HashSet", ["subject-client"]],
             requiredActorTokenAttributes: {"@class": "java.util.HashMap", scope: ["java.util.ArrayList", ["admin"]]}
         }
     });
     const exchange = outcome.definition.tokenExchangePolicy;
+    assert(JSON.stringify(exchange.allowedClientIds).includes("subject-client"));
     assert(JSON.stringify(exchange.allowedTokenTypes).includes("access_token"));
     assert(JSON.stringify(exchange.allowedActorTokenTypes).includes("token-type:jwt"));
     assert(JSON.stringify(exchange.requiredActorTokenAttributes).includes("admin"));

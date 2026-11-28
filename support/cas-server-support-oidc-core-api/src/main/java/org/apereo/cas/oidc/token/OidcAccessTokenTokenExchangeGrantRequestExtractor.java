@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import org.apache.commons.lang3.Strings;
 import org.jose4j.jwt.JwtClaims;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.util.Assert;
 import jakarta.servlet.http.HttpServletRequest;
@@ -84,7 +85,9 @@ public class OidcAccessTokenTokenExchangeGrantRequestExtractor extends AccessTok
     }
 
     @Override
-    protected Authentication getActorTokenAuthentication(final HttpServletRequest request, final HttpServletResponse response, final TokenExchangeRequest extractedRequest) throws Throwable {
+    protected @Nullable Authentication getActorTokenAuthentication(final HttpServletRequest request, final HttpServletResponse response,
+                                                                   final TokenExchangeRequest extractedRequest)
+            throws Throwable {
         val configurationContext = getConfigurationContext().getObject();
         val actorToken = configurationContext.getRequestParameterResolver()
             .resolveRequestParameter(request, OAuth20Constants.ACTOR_TOKEN);

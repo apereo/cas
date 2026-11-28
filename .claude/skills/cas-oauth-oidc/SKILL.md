@@ -59,6 +59,17 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
 - The exchanged token carries the subject's ticket-granting ticket (`TokenExchangeRequest.ticketGrantingTicket`; native
   SSO: the session of `sid_ref`) and `OAuth20DefaultTokenGenerator.limitExpirationToSubjectToken` caps its lifetime at
   the subject's; keep both when changing the exchange path.
+- Who may exchange whose tokens is the requester's policy: a client always exchanges its own tokens, others' only when
+  `allowedClientIds` lists their client ids (full, case-sensitive match; `verifySubjectClient`, `invalid_request`).
+  Without `allowedAudience`, an `audience` must be a registered client id (`isRegisteredAudience`; OIDC adds its issuer,
+  which native SSO sends), else `invalid_target`. Native SSO is cross-client, so the second app's policy lists the first.
+  The policy field is also a Palantir wizard field (`palantir-services-wizard-oauth.js`, suggestions, and the
+  `palantir-services-editor` round trip).
+- A refused actor refuses the exchange (never issue without it), and `OAuth20DefaultTokenGenerator.determineActor` keeps
+  the subject token's `act`, nesting it under a new actor (RFC 8693 section 4.1).
+- The exchanged token goes through `bindProofOfPossession` like other grants, and the validator's
+  `verifySubjectTokenBinding` makes a DPoP-bound subject need a proof with its key (`invalid_dpop_proof`) and a
+  certificate-bound one the client's certificate digest on the profile (`invalid_request`).
 - Tests encode a mock access token as a JWT with `OAuth20JwtAccessTokenEncoder.toEncodableCipher(context, service, token,
   token.getService(), true)` after `servicesManager.save(service)`, which assigns the id the JWT header names. Scenarios:
   `oauth2-token-exchange`, `oidc-token-exchange` (JWT subjects, another client, native SSO refusals).

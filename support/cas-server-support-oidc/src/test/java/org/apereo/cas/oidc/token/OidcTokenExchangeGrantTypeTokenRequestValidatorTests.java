@@ -8,6 +8,7 @@ import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidTargetException;
 import org.apereo.cas.support.oauth.validator.token.OAuth20TokenRequestValidator;
 import org.apereo.cas.ticket.idtoken.IdTokenGenerationContext;
 import lombok.val;
@@ -86,6 +87,9 @@ class OidcTokenExchangeGrantTypeTokenRequestValidatorTests extends AbstractOidcT
 
         request.setParameter(OAuth20Constants.ACTOR_TOKEN, idToken.deviceSecret());
         request.setParameter(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.DEVICE_SECRET.getType());
+        assertThrows(OAuth20InvalidTargetException.class, () -> validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.AUDIENCE, oidcIssuerService.determineIssuer(Optional.empty()));
         assertTrue(validator.validate(request, response));
     }
 }

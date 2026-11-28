@@ -52,6 +52,9 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
     @RegularExpressionCapable
     private Map<String, List<String>> requiredActorTokenAttributes;
 
+    @RegularExpressionCapable
+    private Set<String> allowedClientIds;
+
     @Override
     public boolean isTokenExchangeAllowed(final RegisteredService registeredService, final Set<String> resources,
                                           final Set<String> audience, final String requestedType) {
@@ -83,5 +86,23 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
                 return actorAttributeValues != null && requiredAttributeValues.stream().allMatch(value -> RegexUtils.findFirst(value, actorAttributeValues).isPresent());
             });
         return actorTokenTypeAllowed && actorTokenAllowed;
+    }
+
+    /**
+     * Whether the client may exchange tokens issued to another client: the client id must match one of
+     * {@link #allowedClientIds} in full, case-sensitively.
+     *
+     * @param subjectClientId the client the subject token was issued to
+     * @return true/false
+     */
+    @Override
+    public boolean isSubjectClientAllowed(final String subjectClientId) {
+        return allowedClientIds != null
+            && RegisteredServiceOAuthResourceMatcher.isResourceAllowed(allowedClientIds, subjectClientId);
+    }
+
+    @Override
+    public boolean definesAllowedAudience() {
+        return allowedAudience != null;
     }
 }

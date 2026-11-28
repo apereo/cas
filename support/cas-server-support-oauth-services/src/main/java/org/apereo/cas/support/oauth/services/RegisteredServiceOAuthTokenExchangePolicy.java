@@ -35,4 +35,25 @@ public interface RegisteredServiceOAuthTokenExchangePolicy extends Serializable 
      * @return true/false
      */
     boolean canSubjectTokenActAs(Authentication subject, Authentication actor, String actorTokenType);
+
+    /**
+     * Whether the client may exchange tokens issued to another client. A client always exchanges its own tokens;
+     * tokens of other clients only when the policy lists them.
+     *
+     * @param subjectClientId the client the subject token was issued to
+     * @return true/false
+     */
+    default boolean isSubjectClientAllowed(final String subjectClientId) {
+        return false;
+    }
+
+    /**
+     * Whether the policy defines the audiences a token may be exchanged for. Without them, only registered
+     * applications are accepted as an audience.
+     *
+     * @return true/false
+     */
+    default boolean definesAllowedAudience() {
+        return false;
+    }
 }

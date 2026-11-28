@@ -17,6 +17,7 @@
     ] ],
     "allowedResources": [ "java.util.HashSet", [
       "^https://localhost:9859/anything/backend.*"
-    ] ]
+    ] ],
+    "allowedClientIds": [ "java.util.HashSet", [ "client" ] ]
   }
 }

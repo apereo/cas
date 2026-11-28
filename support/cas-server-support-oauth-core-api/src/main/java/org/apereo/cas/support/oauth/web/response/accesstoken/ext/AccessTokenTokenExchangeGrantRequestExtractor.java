@@ -133,7 +133,20 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
         };
     }
 
-    protected Authentication getActorTokenAuthentication(final HttpServletRequest request, final HttpServletResponse response, final TokenExchangeRequest extractedRequest) throws Throwable {
+    /**
+     * Get the authentication of the actor token, if one is presented. An actor that the token exchange policy does not
+     * accept refuses the exchange: issuing the token without the actor would turn the requested delegation into
+     * impersonation of the subject.
+     *
+     * @param request          the request
+     * @param response         the response
+     * @param extractedRequest the token exchange request
+     * @return the actor authentication, or null when no actor token is presented
+     * @throws Throwable the throwable
+     */
+    protected @Nullable Authentication getActorTokenAuthentication(final HttpServletRequest request, final HttpServletResponse response,
+                                                                   final TokenExchangeRequest extractedRequest)
+            throws Throwable {
         val configurationContext = getConfigurationContext().getObject();
         val actorToken = configurationContext.getRequestParameterResolver().resolveRequestParameter(request, OAuth20Constants.ACTOR_TOKEN);
         val actorTokenType = configurationContext.getRequestParameterResolver().resolveRequestParameter(request, OAuth20Constants.ACTOR_TOKEN_TYPE)
@@ -147,6 +160,8 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
                 actorAuthentication, actorTokenType.map(OAuth20TokenExchangeTypes::getType).orElse(null))) {
                 return actorAuthentication;
             }
+            throw new IllegalArgumentException("Actor token is not allowed by the token exchange policy of client %s"
+                .formatted(extractedRequest.registeredService().getClientId()));
         }
         return null;
     }

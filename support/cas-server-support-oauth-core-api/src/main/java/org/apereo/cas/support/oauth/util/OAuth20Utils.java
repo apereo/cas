@@ -580,7 +580,8 @@ public class OAuth20Utils {
             return readBasicAuthorization(request)
                 .map(Pair::getRight)
                 .filter(sentSecret -> !sentSecret.equals(decodedClientSecret) && decodeClientCredential(sentSecret).equals(decodedClientSecret));
-        } catch (BadCredentialsException _) {
+        } catch (final BadCredentialsException e) {
+            LOGGER.trace("Failed to read client secret from Basic authorization header", e);
             return Optional.empty();
         }
     }
@@ -588,7 +589,8 @@ public class OAuth20Utils {
     private static String decodeClientCredential(final String value) {
         try {
             return URLDecoder.decode(value, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException _) {
+        } catch (final IllegalArgumentException e) {
+            LOGGER.trace("Failed to decode client credential", e);
             return value;
         }
     }

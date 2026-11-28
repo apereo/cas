@@ -62,6 +62,8 @@ A [token exchange request](OAuth-ProtocolFlow-TokenExchange.html) requires the f
 
 - The client application must be configured to support the `urn:ietf:params:oauth:grant-type:token-exchange` grant type.
 - The token exchange policy for the client application must allow the `urn:openid:params:token-type:device-secret` token type.
+- The token exchange policy for the client application must list, in `allowedClientIds`, the client ids of the
+  applications whose ID tokens it may use to sign in the end-user.
 
 ```json
 {
@@ -80,7 +82,8 @@ A [token exchange request](OAuth-ProtocolFlow-TokenExchange.html) requires the f
       "urn:openid:params:token-type:device-secret",
       "urn:ietf:params:oauth:token-type:access_token",
       "urn:ietf:params:oauth:token-type:id_token"
-    ] ]
+    ] ],
+    "allowedClientIds": [ "java.util.HashSet", [ "..." ] ]
   }
 }
 ```

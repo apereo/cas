@@ -172,6 +172,19 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
     createInputField({
         cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
         paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        labelTitle: "Allowed Client IDs (separated by comma)",
+        name: "registeredServiceOAuthTokenExchangePolicyAllowedClientIds",
+        paramName: "tokenExchangePolicy.allowedClientIds",
+        required: false,
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        title: "Define the client ids, as regular expressions separated by comma, whose tokens this application may exchange. An application always exchanges its own tokens."
+    }).data("renderer", function (value) {
+        return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
+    });
+
+    createInputField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
         labelTitle: "Allowed Token Types(s) (separated by comma)",
         name: "registeredServiceOAuthTokenExchangePolicyAllowedTokenTypes",
         paramName: "tokenExchangePolicy.allowedTokenTypes",

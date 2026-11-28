@@ -75,6 +75,38 @@ async function exchangeToken(token, fromType, toType, subjectExpiresIn, credenti
     });
 }
 
+async function verifyRefusedExchange(params, credentials, expectedError) {
+    await cas.doPost(`https://localhost:8443/cas/oidc/token?${params}`, "", {
+        "Content-Type": "application/json",
+        "Authorization": `Basic ${btoa(credentials)}`
+    }, (res) => {
+        throw `Token exchange must be refused: ${res.data}`;
+    }, (error) => {
+        assert(error.response.status === 400);
+        assert(error.response.data.error === expectedError);
+    });
+}
+
+async function verifyTokenExchangeRefusals() {
+    const tokenParams = "grant_type=client_credentials&scope=openid";
+    const token = await cas.doPost(`https://localhost:8443/cas/oauth2.0/token?${tokenParams}`, "", {
+        "Content-Type": "application/json",
+        "Authorization": `Basic ${btoa("client2:secret2")}`
+    }, (res) => res.data.access_token, (error) => {
+        throw `Operation failed: ${error}`;
+    });
+
+    const grantType = encodeURIComponent("urn:ietf:params:oauth:grant-type:token-exchange");
+    const subjectTokenType = encodeURIComponent("urn:ietf:params:oauth:token-type:access_token");
+    let params = `grant_type=${grantType}&subject_token=${token}&subject_token_type=${subjectTokenType}`;
+    await cas.log("A client may not exchange tokens of another client its policy does not list");
+    await verifyRefusedExchange(params, "client:secret", "invalid_request");
+
+    await cas.log("A token is only exchanged for the audience of a registered application");
+    params += `&audience=${encodeURIComponent("https://unknown.example.org")}`;
+    await verifyRefusedExchange(params, "client2:secret2", "invalid_target");
+}
+
 async function verifyTokenExchangeTypes() {
     let params = `grant_type=client_credentials&scope=${encodeURIComponent("openid profile address phone")}`;
     params += `&resource=${encodeURIComponent("https://localhost:9859/anything/api")}`;
@@ -177,6 +209,7 @@ async function verifyTokenExchangeNativeSso() {
 
         params = `grant_type=${encodeURIComponent(grantType)}`;
         params += `&scope=${encodeURIComponent("openid profile email")}`;
+        params += `&audience=${encodeURIComponent("https://localhost:8443/cas/oidc")}`;
         params += `&resource=${encodeURIComponent("https://localhost:9859/anything/backend")}`;
         params += `&subject_token=${tokens.id_token}`;
         params += `&subject_token_type=${encodeURIComponent(subjectTokenType)}`;
@@ -245,5 +278,6 @@ async function verifyTokenExchangeNativeSso() {
 
 (async () => {
     await verifyTokenExchangeTypes();
+    await verifyTokenExchangeRefusals();
     await verifyTokenExchangeNativeSso();
 })();

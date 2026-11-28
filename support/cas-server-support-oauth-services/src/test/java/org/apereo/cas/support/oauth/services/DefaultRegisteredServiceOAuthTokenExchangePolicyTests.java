@@ -52,6 +52,23 @@ class DefaultRegisteredServiceOAuthTokenExchangePolicyTests {
     }
 
     @Test
+    void verifyAllowedClientIds() {
+        val policy = new DefaultRegisteredServiceOAuthTokenExchangePolicy();
+        assertFalse(policy.isSubjectClientAllowed("client"));
+        assertFalse(policy.definesAllowedAudience());
+
+        policy.setAllowedClientIds(Set.of("client-\\d+")).setAllowedAudience(Set.of("https://api\\.example\\.org"));
+        assertTrue(policy.isSubjectClientAllowed("client-1"));
+        assertFalse(policy.isSubjectClientAllowed("CLIENT-1"));
+        assertFalse(policy.isSubjectClientAllowed("client-1-other"));
+        assertTrue(policy.definesAllowedAudience());
+
+        val jsonFile = new File(FileUtils.getTempDirectoryPath(), "%s.json".formatted(UUID.randomUUID()));
+        MAPPER.writeValue(jsonFile, policy);
+        assertEquals(policy, MAPPER.readValue(jsonFile, DefaultRegisteredServiceOAuthTokenExchangePolicy.class));
+    }
+
+    @Test
     void verifyActorToken() {
         val policy = new DefaultRegisteredServiceOAuthTokenExchangePolicy()
             .setAllowedActorTokenTypes(Set.of(".*"))

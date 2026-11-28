@@ -39,6 +39,7 @@ the relevant registered service definition.
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
     "allowedResources": [ "java.util.HashSet", [ "..." ] ],
     "allowedAudience": [ "java.util.HashSet", [ "..." ] ],
+    "allowedClientIds": [ "java.util.HashSet", [ "..." ] ],
     "allowedTokenTypes": [ "java.util.HashSet", [
       "urn:ietf:params:oauth:token-type:access_token",
       "urn:ietf:params:oauth:token-type:jwt"
@@ -56,6 +57,15 @@ The `allowedResources` of the policy follow the same rule as the `allowedResourc
 of the patterns in full, case-sensitively, and a token exchange that names no `resource` is refused when the policy
 defines any. When the service definition itself defines `allowedResources`, the requested resources must match those as
 well, or the request is refused with `invalid_target`.
+
+An application always exchanges the tokens issued to it. Tokens issued to other applications are exchanged only when
+the `allowedClientIds` of its token exchange policy list the client ids of those applications, matched in full and
+case-sensitively; otherwise the request is refused with `invalid_request`. Without such a list, a token issued to one
+application can never be turned into a token of another.
+
+When the token exchange policy defines no `allowedAudience`, a requested `audience` must be the client id of a
+registered application; OpenID Connect also accepts its own issuer, as native SSO requests send it. Any other audience
+is refused with `invalid_target`.
 
 {% endtab %}
 
@@ -91,7 +101,8 @@ The subject (`sub` claim) of the subject_token is used to make the request. The 
 token in the end
 is the same as the subject of the `actor_token` used to make the request. This for example indicates delegation and
 identifies an `admin`
-as the current actor to whom authority has been delegated to act on behalf of a `user`.
+as the current actor to whom authority has been delegated to act on behalf of a `user`. An actor that the token exchange
+policy does not accept refuses the request; the token is never issued without it.
 
 ```json
 {
@@ -102,6 +113,22 @@ as the current actor to whom authority has been delegated to act on behalf of a 
     "sub": "user",
     "act": {
         "sub":"admin"
+    }
+}
+```
+
+When the subject token was itself issued for an actor, that actor is kept: exchanging the token without an `actor_token`
+keeps its `act` claim, and a new actor becomes the current actor with the earlier one nested under it as the prior
+actor, as RFC 8693 describes. A delegated token therefore never turns into a plain token for its subject.
+
+```json
+{
+    "sub": "user",
+    "act": {
+        "sub": "admin",
+        "act": {
+            "sub": "service"
+        }
     }
 }
 ```
@@ -144,6 +171,12 @@ such an access token, is refused.
 
 The exchanged token never outlives the subject token: it expires no later than the subject token, and it belongs to the
 single sign-on session of the subject token, as any token issued within that session does.
+
+The exchanged token is bound to the [DPoP](OIDC-Authentication-DPoP.html) key or the client certificate the token
+exchange request proves possession of, as tokens of other grants are. A subject token that is itself bound is only
+exchanged by a request that proves it holds what the token is bound to: a DPoP proof made with the same key, or else
+the request is refused with `invalid_dpop_proof`, or the same client certificate, or else the request is refused with
+`invalid_request`.
    
 ## Delegation vs. Impersonation
 

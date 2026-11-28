@@ -3,6 +3,7 @@ package org.apereo.cas.support.oauth.web.endpoints;
 import module java.base;
 import org.apereo.cas.AbstractOAuth20Tests;
 import org.apereo.cas.CasProtocolConstants;
+import org.apereo.cas.authentication.Authentication;
 import org.apereo.cas.authentication.CoreAuthenticationTestUtils;
 import org.apereo.cas.authentication.principal.Principal;
 import org.apereo.cas.mock.MockTicketGrantingTicket;
@@ -14,6 +15,7 @@ import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
+import org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
@@ -35,10 +37,12 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.util.X509CertUtils;
+import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.oauth2.sdk.dpop.DefaultDPoPProofFactory;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.hc.core5.http.HttpStatus;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -56,6 +60,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.security.cert.X509Certificate;
 import static org.junit.jupiter.api.Assertions.*;
@@ -406,6 +411,19 @@ class OAuth20AccessTokenEndpointControllerTests {
             requestingService.setScopes(Set.of("create", "update"));
             servicesManager.save(requestingService);
 
+            mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                    .param(OAuth20Constants.CLIENT_ID, requestingService.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, requestingService.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN, subjectJwt)
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.JWT.getType())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+
+            requestingService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+                .setAllowedClientIds(Set.of(subjectService.getClientId())));
+            servicesManager.save(requestingService);
+
             for (val subjectTokenType : List.of(OAuth20TokenExchangeTypes.JWT, OAuth20TokenExchangeTypes.ACCESS_TOKEN)) {
                 val result = mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
                         .param(OAuth20Constants.CLIENT_ID, requestingService.getClientId())
@@ -452,6 +470,120 @@ class OAuth20AccessTokenEndpointControllerTests {
             assertEquals(subjectToken.getTicketGrantingTicket().getId(), exchangedToken.getTicketGrantingTicket().getId());
             assertTrue(exchangedToken.getExpiresIn() <= 60);
             assertTrue(Long.parseLong(JsonPath.read(json, "$.expires_in").toString()) <= 60);
+        }
+
+        @Test
+        void verifyExchangeKeepsAndNestsActor() throws Throwable {
+            val service = getRegisteredService(UUID.randomUUID().toString(), OAuth20GrantTypes.TOKEN_EXCHANGE);
+            servicesManager.save(service);
+            val subjectToken = getAccessToken(getAuthenticationWithAttribute(OAuth20Constants.CLAIM_ACT,
+                Map.of(OAuth20Constants.CLAIM_SUB, "previous")), service.getServiceId(), service.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+            val actorToken = getAccessToken(CoreAuthenticationTestUtils.getAuthentication("adminuser"),
+                service.getServiceId(), service.getClientId());
+            ticketRegistry.addTicket(actorToken);
+
+            val actorClaims = exchangeForJwt(service, subjectToken.getId(), actorToken.getId());
+            val actor = actorClaims.getJSONObjectClaim(OAuth20Constants.CLAIM_ACT);
+            assertEquals("adminuser", actor.get(OAuth20Constants.CLAIM_SUB));
+            assertEquals("previous", ((Map) actor.get(OAuth20Constants.CLAIM_ACT)).get(OAuth20Constants.CLAIM_SUB));
+
+            val subjectClaims = exchangeForJwt(service, subjectToken.getId(), null);
+            assertEquals("previous", subjectClaims.getJSONObjectClaim(OAuth20Constants.CLAIM_ACT).get(OAuth20Constants.CLAIM_SUB));
+
+            service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+                .setAllowedActorTokenTypes(Set.of(OAuth20TokenExchangeTypes.JWT.getType())));
+            servicesManager.save(service);
+            mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                    .param(OAuth20Constants.CLIENT_ID, service.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, service.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId())
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN, actorToken.getId())
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.access_token").doesNotExist());
+        }
+
+        @Test
+        void verifyExchangeKeepsDPoPBinding() throws Throwable {
+            val service = getRegisteredService(UUID.randomUUID().toString(), OAuth20GrantTypes.TOKEN_EXCHANGE);
+            servicesManager.save(service);
+            val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+            val tokenUri = new URI("http://localhost/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL);
+            val proofFactory = new DefaultDPoPProofFactory(new ECKeyGenerator(Curve.P_256).generate(), JWSAlgorithm.ES256);
+
+            val result = mvc.perform(exchangeWithProof(service, subjectToken.getId(),
+                    proofFactory.createDPoPJWT(HttpMethod.POST.name(), tokenUri).serialize()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token_type").value(OAuth20Constants.TOKEN_TYPE_DPOP))
+                .andReturn();
+            val exchangedTokenId = JsonPath.read(result.getResponse().getContentAsString(), "$.access_token").toString();
+            val exchangedToken = ticketRegistry.getTicket(exchangedTokenId, OAuth20AccessToken.class);
+            assertNotNull(exchangedToken.getAuthentication().getAttributes().get(OAuth20Constants.DPOP_CONFIRMATION));
+
+            mvc.perform(exchangeWithProof(service, exchangedTokenId, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_DPOP_PROOF));
+            val otherProof = new DefaultDPoPProofFactory(new ECKeyGenerator(Curve.P_256).generate(), JWSAlgorithm.ES256)
+                .createDPoPJWT(HttpMethod.POST.name(), tokenUri);
+            mvc.perform(exchangeWithProof(service, exchangedTokenId, otherProof.serialize()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_DPOP_PROOF));
+            mvc.perform(exchangeWithProof(service, exchangedTokenId, proofFactory.createDPoPJWT(HttpMethod.POST.name(), tokenUri).serialize()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token_type").value(OAuth20Constants.TOKEN_TYPE_DPOP));
+        }
+
+        @Test
+        void verifyCertificateBoundSubjectTokenNeedsCertificate() throws Throwable {
+            val service = getRegisteredService(UUID.randomUUID().toString(), OAuth20GrantTypes.TOKEN_EXCHANGE);
+            servicesManager.save(service);
+            val subjectToken = getAccessToken(getAuthenticationWithAttribute(OAuth20Constants.X509_CERTIFICATE_DIGEST,
+                UUID.randomUUID().toString()), service.getServiceId(), service.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+        }
+
+        private static Authentication getAuthenticationWithAttribute(final String name, final Object value) {
+            val attributes = new HashMap<String, List<Object>>();
+            attributes.put(name, new ArrayList<>(List.of(value)));
+            return CoreAuthenticationTestUtils.getAuthentication(CoreAuthenticationTestUtils.getPrincipal("casuser"),
+                attributes, ZonedDateTime.now(ZoneOffset.UTC));
+        }
+
+        private MockHttpServletRequestBuilder exchangeWithProof(final OAuthRegisteredService service, final String subjectToken,
+                                                                @Nullable final String proof) {
+            val builder = post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                .param(OAuth20Constants.CLIENT_ID, service.getClientId())
+                .param(OAuth20Constants.CLIENT_SECRET, service.getClientSecrets().getFirst().getValue())
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN, subjectToken)
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
+                .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+            return proof == null ? builder : builder.header(OAuth20Constants.DPOP, proof);
+        }
+
+        private JWTClaimsSet exchangeForJwt(final OAuthRegisteredService service, final String subjectToken,
+                                            @Nullable final String actorToken)
+                throws Exception {
+            val request = post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                .param(OAuth20Constants.CLIENT_ID, service.getClientId())
+                .param(OAuth20Constants.CLIENT_SECRET, service.getClientSecrets().getFirst().getValue())
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN, subjectToken)
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
+                .queryParam(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.JWT.getType())
+                .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+            if (actorToken != null) {
+                request.queryParam(OAuth20Constants.ACTOR_TOKEN, actorToken)
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+            }
+            val result = mvc.perform(request).andExpect(status().isOk()).andReturn();
+            return Objects.requireNonNull(accessTokenJwtBuilder.unpack(Optional.of(service),
+                JsonPath.read(result.getResponse().getContentAsString(), "$.access_token").toString()));
         }
     }
 

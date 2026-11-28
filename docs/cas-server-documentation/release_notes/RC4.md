@@ -688,6 +688,22 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   no longer outlive the subject token. They expire no later than the subject token and belong to its single sign-on
   session; they used to start a full lifetime of their own outside any session, so exchanging a token again and again
   kept access alive after the subject token had expired and after logout.
+- {: .action data-area="oidc"} Security: an application exchanges tokens issued to other applications only when the
+  `allowedClientIds` of its [token exchange policy](../authentication/OAuth-ProtocolFlow-TokenExchange.html) list
+  them; other requests are refused with `invalid_request`. Any application allowed to exchange tokens used to be able to
+  turn another application's token into one of its own. Without `allowedAudience` in the policy, a requested audience must
+  be the client id of a registered application, or the OpenID Connect issuer, and is otherwise refused with
+  `invalid_target`; any audience used to be accepted. Applications that exchange tokens of other applications, native SSO
+  included, must list them.
+- {: .fixed data-area="oidc"} Security: a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) whose
+  actor token the policy does not accept is refused; it used to be issued without the actor, impersonating the subject
+  instead of acting for it. The actor of a delegated subject token is kept, and nested under a new actor as RFC 8693
+  describes; it used to be dropped, so exchanging a delegated token gave a plain token for its subject.
+- {: .fixed data-area="oidc"} Security: tokens issued by a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  are bound to the [DPoP](../authentication/OIDC-Authentication-DPoP.html) key or client certificate the request proves,
+  as tokens of other grants are, and a DPoP-bound or certificate-bound subject token is only exchanged along with proof of
+  its key or its certificate. Exchanged tokens used to be plain bearer tokens, and a bound token could be exchanged by
+  anyone who held it.
 - {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) accepts access
   tokens issued as JWTs, as `jwt` or `access_token` subject and actor tokens. They are verified with the keys of the
   application they were issued to, which OpenID Connect uses to sign them, and everything else comes from the access

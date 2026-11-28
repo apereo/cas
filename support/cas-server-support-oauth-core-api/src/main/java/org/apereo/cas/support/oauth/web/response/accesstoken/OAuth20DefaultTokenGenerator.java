@@ -175,7 +175,18 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
 
         val requestedClaims = tokenRequestContext.getClaims().getOrDefault(OAuth20Constants.CLAIMS_USERINFO, new HashMap<>());
         requestedClaims.forEach(authnBuilder::addAttribute);
+        return bindProofOfPossession(authnBuilder, tokenRequestContext);
+    }
 
+    /**
+     * Bind the token to the DPoP key or the client certificate the request proved possession of (RFC 9449, RFC 8705).
+     *
+     * @param authnBuilder        the authentication builder
+     * @param tokenRequestContext the token request context
+     * @return the authentication builder
+     */
+    protected AuthenticationBuilder bindProofOfPossession(final AuthenticationBuilder authnBuilder,
+                                                          final AccessTokenRequestContext tokenRequestContext) {
         FunctionUtils.doIfNotNull(tokenRequestContext.getDpop(),
             _ -> authnBuilder.addAttribute(OAuth20Constants.DPOP, tokenRequestContext.getDpop()));
         FunctionUtils.doIfNotNull(tokenRequestContext.getDpopConfirmation(),
@@ -318,10 +329,9 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
 
         val exchangedAuthentication = DefaultAuthenticationBuilder.newInstance(exchangedPrincipal)
             .addAttribute(OAuth20Constants.GRANT_TYPE, accessToken.getGrantType().getType());
-        if (tokenRequestContext.getActorToken() != null) {
-            exchangedAuthentication.addAttribute(OAuth20Constants.CLAIM_ACT,
-                CollectionUtils.wrap(OAuth20Constants.CLAIM_SUB, tokenRequestContext.getActorToken().getPrincipal().getId()));
-        }
+        bindProofOfPossession(exchangedAuthentication, tokenRequestContext);
+        determineActor(accessToken, tokenRequestContext)
+            .ifPresent(actor -> exchangedAuthentication.addAttribute(OAuth20Constants.CLAIM_ACT, actor));
         val accessTokenFactory = (OAuth20AccessTokenFactory) ticketFactory.get(OAuth20AccessToken.class);
         val ticketGrantingTicket = tokenRequestContext.getTicketGrantingTicket() == null || tokenRequestContext.getTicketGrantingTicket().isExpired()
             ? null : tokenRequestContext.getTicketGrantingTicket();
@@ -341,6 +351,29 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             .or(() -> Optional.ofNullable(tokenRequestContext.getTokenExchangeResource()).map(Service::getId))
             .ifPresent(audience -> exchangedToken.setAudience(List.of(audience)));
         return exchangedToken;
+    }
+
+    /**
+     * Determine the actor of the exchanged token (RFC 8693, section 4.1). A new actor becomes the current actor, and the
+     * actor of the subject token, if any, is kept nested under it as the prior actor; without a new actor, the actor of
+     * the subject token is kept, so that a delegated token never turns into a plain token for its subject.
+     *
+     * @param subjectToken        the subject token
+     * @param tokenRequestContext the token request context
+     * @return the actor claim, if any
+     */
+    protected Optional<Object> determineActor(final OAuth20AccessToken subjectToken,
+                                              final AccessTokenRequestContext tokenRequestContext) {
+        val priorActor = Optional.ofNullable(subjectToken.getAuthentication())
+            .map(authentication -> authentication.getAttributes().get(OAuth20Constants.CLAIM_ACT))
+            .flatMap(CollectionUtils::firstElement);
+        if (tokenRequestContext.getActorToken() == null) {
+            return priorActor;
+        }
+        val actor = new LinkedHashMap<String, Object>();
+        actor.put(OAuth20Constants.CLAIM_SUB, tokenRequestContext.getActorToken().getPrincipal().getId());
+        priorActor.ifPresent(prior -> actor.put(OAuth20Constants.CLAIM_ACT, prior));
+        return Optional.of(actor);
     }
 
     /**

@@ -331,6 +331,7 @@ class PalantirWizardSuggestions {
         "proxyPolicy.headers:key": {source: () => PalantirWizardSuggestions.HEADERS},
         "codeExpirationPolicy.numberOfUses": {source: () => PalantirWizardSuggestions.ONE_USE},
         "tokenExchangePolicy.allowedAudience": {list: true, source: () => PalantirWizardSuggestions.clientIds()},
+        "tokenExchangePolicy.allowedClientIds": {list: true, source: () => PalantirWizardSuggestions.clientIds()},
         "tokenExchangePolicy.requiredActorTokenAttributes:key": {source: () => PalantirWizardSuggestions.attributes()},
         "audience": {list: true, source: () => PalantirWizardSuggestions.clientIds()},
         "idTokenIssuer": {source: () => PalantirWizardSuggestions.choices(
