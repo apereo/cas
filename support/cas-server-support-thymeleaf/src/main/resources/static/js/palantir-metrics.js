@@ -73,7 +73,7 @@ class PalantirMetrics {
         PalantirMetrics.renderList();
         PalantirMetrics.renderBoard();
         if (PalantirMetrics.visible()) {
-            await PalantirMetrics.refresh();
+            await PalantirMetrics.timer();
         }
     }
 
@@ -158,22 +158,24 @@ class PalantirMetrics {
     static async refresh() {
         if (PalantirMetrics.pending) {
             PalantirMetrics.again = true;
-            return;
+            return null;
         }
         PalantirMetrics.pending = true;
         PalantirMetrics.again = false;
+        let read = true;
         try {
             if (PalantirMetrics.view === "board") {
-                await Promise.all(PalantirMetrics.pins.map((pin, index) => PalantirMetrics.refreshTile(pin, index)));
+                read = (await Promise.all(PalantirMetrics.pins.map((pin, index) => PalantirMetrics.refreshTile(pin, index)))).every(Boolean);
             } else if (PalantirMetrics.selected) {
-                await PalantirMetrics.refreshDetail();
+                read = await PalantirMetrics.refreshDetail() !== false;
             }
         } finally {
             PalantirMetrics.pending = false;
         }
         if (PalantirMetrics.again) {
-            await PalantirMetrics.refresh();
+            return PalantirMetrics.refresh();
         }
+        return read;
     }
 
     static loadPins() {
@@ -474,12 +476,14 @@ class PalantirMetrics {
             tile.find(".palantir-metrics__tile-note").text(note);
             tile.find(".palantir-metrics__spark").html(PalantirMetrics.sparkline(series.points.map(point => point.value)));
             tile.attr("title", series.rate ? "Rate per minute while this page is open" : "");
+            return true;
         } catch (xhr) {
             tile.removeClass("is-warn is-critical").addClass("is-unavailable");
             tile.find(".palantir-metrics__tile-number").text("—");
             tile.find(".palantir-metrics__tile-note").text(xhr?.status === 404
                 ? "This metric is not available on this server."
                 : "Could not be read just now; trying again at the next refresh.");
+            return xhr?.status === 404;
         }
     }
 
@@ -591,7 +595,7 @@ class PalantirMetrics {
                 ? "Nothing is recorded for this metric with these filters yet."
                 : "This metric could not be read just now; trying again at the next refresh.");
             $("#metricsDetailStats").empty();
-            return;
+            return xhr?.status === 404;
         }
         if (name !== PalantirMetrics.selected || key !== PalantirMetrics.key(PalantirMetrics.selected, PalantirMetrics.filters)) {
             return;

@@ -1328,7 +1328,7 @@ async function initializeSystemOperations() {
         refreshActiveSystemInfoTab();
     }
 
-    PalantirPolling.every("system", () => {
+    const refreshSystem = PalantirPolling.every("system", () => {
         const work = [];
         if (isPalantirPollingContextActive(Tabs.SYSTEM, "#systemstatus-tab, #httprequests-tab")) {
             work.push(configureSystemData());
@@ -1356,7 +1356,7 @@ async function initializeSystemOperations() {
     }
 
     await configureHeapDumpAnalysis();
-    await Promise.all([
+    await PalantirPolling.counts(refreshSystem, Promise.all([
         configureSystemData(),
         configureStatistics(),
         configureSignIns(),
@@ -1365,7 +1365,7 @@ async function initializeSystemOperations() {
         configureHealthChart(),
         configureSystemInfo(),
         configureSystemMetrics()
-    ]);
+    ])).catch(error => console.error("Unable to read the system's state:", error));
 
     $("button[name=shutdownServerButton]").off().on("click", function () {
         PalantirDialogs.confirm({

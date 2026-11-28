@@ -624,7 +624,8 @@ function palantirOneAtATime(poll) {
  * the results, or under the form that asked, shows a moving bar, what is being looked up and a Cancel link, the button
  * that started it shows a spinner, and the tables and cards already shown are dimmed but stay until the answer
  * replaces them. Clicking the button again
- * while the lookup runs does nothing. A lookup that fails says so on the same line, which stays until the next one.
+ * while the lookup runs does nothing. A lookup that fails says so on the same line, which stays until the next one,
+ * and names what the results still shown are of, so they are not taken for the answer.
  */
 class PalantirBusy {
     static DELAY = 200;
@@ -638,12 +639,13 @@ class PalantirBusy {
      *        such as the form that asked, when not right above the results; <code>button</code>: the button that started
      *        it, if any, and <code>busy</code>: what the button says meanwhile; <code>label</code>: what is being looked
      *        up, such as "Looking up casuser"; <code>failure</code>: what could not be done, such as "The sessions could
-     *        not be read", or null when the caller reports a failure itself, which is then thrown;
+     *        not be read", or null when the caller reports a failure itself, which is then thrown; <code>showing</code>:
+     *        says what the results still shown after a failure are of, such as "the sessions of alice", if anything;
      *        <code>request</code>: starts the lookup and returns the jQuery request, or a promise
      * @returns {Promise<{answered: boolean, value: *}>} whether the server answered, and its answer; false when the
      *        lookup was already running, was cancelled or failed
      */
-    static async during({region, after = null, button = null, busy = "Looking Up", label, failure = null, request}) {
+    static async during({region, after = null, button = null, busy = "Looking Up", label, failure = null, showing = () => null, request}) {
         const panel = $(region).first();
         const element = panel[0];
         if (!element || PalantirBusy.running.has(element)) {
@@ -667,7 +669,7 @@ class PalantirBusy {
                 }
             } else {
                 console.error(failure, error);
-                PalantirBusy.fail(line, failure, error);
+                PalantirBusy.fail(line, failure, error, showing());
             }
             return {answered: false, value: undefined};
         } finally {
@@ -729,14 +731,14 @@ class PalantirBusy {
         }
     }
 
-    static fail(line, failure, error) {
+    static fail(line, failure, error, shown) {
         const reason = error?.responseJSON?.message ?? error?.responseJSON?.error
             ?? (error?.status === 0 ? "CAS did not answer." : null)
             ?? (error?.status ? `CAS answered ${error.status}${error.statusText ? ` ${error.statusText}` : ""}.` : null)
             ?? String(error?.message ?? error ?? "");
         line.addClass("is-error").empty().prop("hidden", false).append(
             $("<i>", {class: "mdi mdi-alert-circle-outline", "aria-hidden": "true"}),
-            $("<span>", {class: "palantir-busy__text", text: reason ? `${failure}: ${reason}` : `${failure}.`}));
+            $("<span>", {class: "palantir-busy__text", text: `${reason ? `${failure}: ${reason}` : `${failure}.`}${shown ? ` Still showing ${shown}.` : ""}`}));
     }
 }
 
@@ -774,7 +776,7 @@ class PalantirPolling {
     static every(name, run, {tab = null, panel = null, when = null, every = null, status = null, focus = panel !== null} = {}) {
         const poll = {
             name, last: Date.now(), missed: false, asked: 0, status, focus,
-            paused: false, held: false, refreshing: false, succeeded: Date.now(), failed: null
+            paused: false, held: false, refreshing: false, succeeded: null, failed: null
         };
         poll.run = palantirOneAtATime(() => {
             poll.last = Date.now();
@@ -795,6 +797,23 @@ class PalantirPolling {
         PalantirPolling.polls.push(poll);
         PalantirPolling.start();
         return poll.run;
+    }
+
+    /**
+     * Count a read a page made itself, such as its first one, as a run of its poll, so the poll's panels show it.
+     *
+     * @param run the poll, as {@link PalantirPolling.every} returned it
+     * @param started what the read started
+     * @returns {*} what the read started
+     */
+    static counts(run, started) {
+        const poll = PalantirPolling.polls.find(entry => entry.run === run);
+        if (!poll) {
+            return started;
+        }
+        poll.last = Date.now();
+        poll.missed = false;
+        return PalantirPollStatus.track(poll, started);
     }
 
     static start() {
@@ -866,6 +885,7 @@ class PalantirPolling {
 class PalantirPollStatus {
     static STATES = Object.freeze({
         live: "mdi-check-circle-outline",
+        waiting: "mdi-timer-sand",
         refreshing: "mdi-refresh mdi-spin",
         paused: "mdi-pause",
         background: "mdi-eye-off-outline",
@@ -875,7 +895,8 @@ class PalantirPollStatus {
 
     /**
      * Follow a read the clock or the page started: on its way until it settles, then read or failed. A read that
-     * answers <code>false</code> failed too.
+     * answers <code>false</code> failed too, and one that answers <code>null</code> read nothing, such as when its panel
+     * was not shown.
      *
      * @param poll the poll
      * @param started what the read started, if anything
@@ -891,7 +912,7 @@ class PalantirPollStatus {
             .then(result => {
                 if (result === false) {
                     poll.failed = Date.now();
-                } else {
+                } else if (result !== null) {
                     poll.succeeded = Date.now();
                     poll.failed = null;
                 }
@@ -907,7 +928,8 @@ class PalantirPollStatus {
     }
 
     /**
-     * Whether a poll should wait: a menu is open, or text is selected in one of its panels, which a redraw would lose.
+     * Whether a poll should wait: a menu is open, which only the page shown can have, or text is selected in one of the
+     * poll's panels; a redraw would lose them.
      *
      * @param poll the poll
      * @returns {boolean} true while it should wait
@@ -943,10 +965,13 @@ class PalantirPollStatus {
             const time = new Date(poll.failed).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
             return {state: "failed", text: `Refresh failed ${time} · retrying`, action: "Pause"};
         }
-        const seconds = Math.max(0, Math.round((now - poll.succeeded) / 1000));
-        const ago = seconds < 5 ? "just now" : seconds < 60 ? `${seconds}s ago` : `${Math.floor(seconds / 60)} min ago`;
         const period = Math.round(poll.period() / 1000);
         const every = period < 60 ? `every ${period}s` : `every ${Math.round(period / 60)} min`;
+        if (poll.succeeded === null) {
+            return {state: "waiting", text: `Waiting for the first read · ${every}`, action: "Pause"};
+        }
+        const seconds = Math.max(0, Math.round((now - poll.succeeded) / 1000));
+        const ago = seconds < 5 ? "just now" : seconds < 60 ? `${seconds}s ago` : `${Math.floor(seconds / 60)} min ago`;
         return {state: "live", text: `Updated ${ago} · ${every}`, action: "Pause"};
     }
 

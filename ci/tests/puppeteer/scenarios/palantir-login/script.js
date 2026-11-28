@@ -288,6 +288,7 @@ async function verifyInlineProgress(page, failures) {
             region: "#scenarioBusyRegion",
             label: "Looking up casuser",
             failure: "The sessions could not be read",
+            showing: () => "the sessions of alice",
             request: () => $.Deferred().reject({status: 503, statusText: "Service Unavailable"})
         });
         const result = {
@@ -303,6 +304,7 @@ async function verifyInlineProgress(page, failures) {
     assert(busy.again === false && busy.shown.busy === "true" && busy.shown.visible && !busy.shown.popup);
     assert(busy.shown.text.startsWith("Looking up casuser") && busy.cancelled === false && busy.failed === false);
     assert(busy.error.includes("The sessions could not be read") && busy.error.includes("503") && busy.busyAfter === null);
+    assert(busy.error.includes("Still showing the sessions of alice"), `A failure names what is still shown: ${busy.error}`);
     await cas.logg("A lookup shows its progress in the panel, can be cancelled, and reports a failure in place");
 
     const status = await page.evaluate(async () => {
@@ -317,7 +319,7 @@ async function verifyInlineProgress(page, failures) {
         const text = () => panel.find(".palantir-poll-status__text").text();
         const state = () => panel.find(".palantir-poll-status").attr("data-state");
         PalantirPolling.beat();
-        const live = {state: state(), text: text()};
+        const waiting = {state: state(), text: text()};
         panel.find(".palantir-poll-status__toggle").trigger("click");
         poll.last -= 60000;
         PalantirPolling.beat();
@@ -325,14 +327,16 @@ async function verifyInlineProgress(page, failures) {
         panel.find(".palantir-poll-status__toggle").trigger("click");
         await new Promise((resolve) => setTimeout(resolve, 0));
         const resumed = runs;
+        const live = {state: state(), text: text()};
         fail = true;
         await run();
         const failed = {state: state(), text: text()};
         PalantirPolling.polls = PalantirPolling.polls.filter((entry) => entry.name !== "scenario status");
         panel.remove();
-        return {live, paused, resumed, failed};
+        return {waiting, live, paused, resumed, failed};
     });
     await cas.log(`Poll status: ${JSON.stringify(status)}`);
+    assert(status.waiting.state === "waiting" && status.waiting.text.startsWith("Waiting for the first read"));
     assert(status.live.state === "live" && status.live.text.startsWith("Updated just now"));
     assert(status.paused.state === "paused" && status.paused.runs === 0 && status.resumed === 1);
     assert(status.failed.state === "failed" && status.failed.text.startsWith("Refresh failed"));

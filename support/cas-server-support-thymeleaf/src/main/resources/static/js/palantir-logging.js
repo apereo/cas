@@ -186,7 +186,7 @@ async function initializeLoggingOperations() {
             const count = Number($("#logCountFilter").val()) || 25;
             const answers = await Promise.all(logSources.map(source => fetchLogsFrom(source, level, count)));
             if (answers.every(answer => answer === null)) {
-                return;
+                return false;
             }
             const logEvents = answers.filter(Array.isArray).flat()
                 .sort((left, right) => new Date(left.timestamp).getTime() - new Date(right.timestamp).getTime())
@@ -227,7 +227,8 @@ async function initializeLoggingOperations() {
             });
         }
 
-        const refreshActiveLogStreams = PalantirPolling.every("log streams", () => Promise.all([refreshLogData(), refreshLogFile()]),
+        const refreshActiveLogStreams = PalantirPolling.every("log streams",
+            () => Promise.all([refreshLogData(), refreshLogFile()]).then(answers => !answers.includes(false)),
             {tab: Tabs.LOGGING, panel: "#logdatastream-tab", status: "#logdatastream-tab"});
 
         refreshActiveLogStreams();
