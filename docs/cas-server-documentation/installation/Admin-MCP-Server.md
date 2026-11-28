@@ -312,6 +312,9 @@ without confirmation, as before, and CAS logs a warning and sends it to the clie
 person stay in control of what an agent does, but it is not an access control: role checks still decide who may call these
 tools, and a client could answer on its own.
 
+`revokeSessions` and `refreshSamlMetadata` report their progress, such as each session ended with single logout, to
+clients that ask for it by sending a progress token with the call.
+
 {% include_cached featuretoggles.html features="AI.mcp-write" %}
 
 ## Prompts

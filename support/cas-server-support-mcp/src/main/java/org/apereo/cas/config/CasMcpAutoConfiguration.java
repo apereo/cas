@@ -26,6 +26,7 @@ import org.apereo.cas.interrupt.InterruptInquirer;
 import org.apereo.cas.interrupt.InterruptInquiryExecutionPlan;
 import org.apereo.cas.logout.slo.SingleLogoutRequestExecutor;
 import org.apereo.cas.logout.slo.SingleLogoutServiceLogoutUrlBuilder;
+import org.apereo.cas.mcp.CasMcpBasicAuthenticationPostProcessor;
 import org.apereo.cas.mcp.CasMcpConfirmationInterceptor;
 import org.apereo.cas.mcp.CasMcpErrorHttpMessageConverter;
 import org.apereo.cas.mcp.CasMcpEvaluationContextFactory;
@@ -166,7 +167,6 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.converter.HttpMessageConverters;
 import org.springframework.security.authorization.method.AuthorizationInterceptorsOrder;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
@@ -409,7 +409,8 @@ public class CasMcpAutoConfiguration {
             public CasWebSecurityConfigurer<HttpSecurity> configure(final HttpSecurity http) throws Exception {
                 http.authorizeHttpRequests(customizer -> customizer
                         .requestMatchers(PathPatternRequestMatcher.withDefaults().matcher(endpoint)).authenticated())
-                    .httpBasic(Customizer.withDefaults())
+                    .httpBasic(customizer -> customizer.addObjectPostProcessor(
+                        new CasMcpBasicAuthenticationPostProcessor(PathPatternRequestMatcher.withDefaults().matcher(endpoint))))
                     .addFilterAfter(new CasMcpEventStreamFilter(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, endpoint)),
                         AuthorizationFilter.class);
                 return this;

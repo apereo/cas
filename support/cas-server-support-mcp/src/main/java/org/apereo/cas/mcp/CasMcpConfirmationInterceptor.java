@@ -1,6 +1,10 @@
 package org.apereo.cas.mcp;
 
 import module java.base;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -94,9 +98,20 @@ public class CasMcpConfirmationInterceptor implements MethodInterceptor {
             && authorize != null && Strings.CS.contains(authorize.value(), OPERATOR_ROLE);
     }
 
+    /**
+     * Whether the argument of a tool call is not one of its parameters but the MCP context of the call, which Spring AI
+     * passes to tools that ask for it: the exchange or the tool call request.
+     *
+     * @param argument the argument
+     * @return true or false
+     */
+    public static boolean isMcpContext(final Object argument) {
+        return argument instanceof McpSyncServerExchange || argument instanceof McpSchema.CallToolRequest;
+    }
+
     private static McpSchema.ElicitResult askToConfirm(final McpSyncServerExchange exchange, final String description) {
         try {
-            val request = McpSchema.ElicitFormRequest.builder(description + ". Should CAS go ahead?", REQUESTED_SCHEMA).build();
+            val request = new ConfirmationRequest(description + ". Should CAS go ahead?", REQUESTED_SCHEMA, null);
             return Objects.requireNonNull(exchange.createElicitation(request));
         } catch (final Exception e) {
             throw new CasMcpOperationNotConfirmedException("CAS could not ask for confirmation, so it did not make the change: "
@@ -135,9 +150,30 @@ public class CasMcpConfirmationInterceptor implements MethodInterceptor {
         val parameters = method.getParameters();
         val values = invocation.getArguments();
         val arguments = IntStream.iterate(0, index -> index < parameters.length && index < values.length, index -> index + 1)
-            .filter(index -> values[index] != null && !(values[index] instanceof McpSyncServerExchange))
+            .filter(index -> values[index] != null && !isMcpContext(values[index]))
             .mapToObj(index -> parameters[index].getName() + ": " + StringUtils.abbreviate(String.valueOf(values[index]), MAX_ARGUMENT_LENGTH))
             .collect(Collectors.joining(", "));
         return arguments.isEmpty() ? title : title + " (" + arguments + ')';
+    }
+
+    /**
+     * A form elicitation request. The MCP SDK's own form request declares its {@code mode} both as the type id of the
+     * elicitation request and as a property, which Jackson 3 refuses to write; this request carries the mode as its type
+     * id only.
+     *
+     * @param message         the message shown to the person
+     * @param requestedSchema the schema of the form
+     * @param meta            the request metadata
+     */
+    @JsonTypeName(McpSchema.ElicitFormRequest.MODE)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ConfirmationRequest(@JsonProperty("message") String message,
+                                      @JsonProperty("requestedSchema") Map<String, Object> requestedSchema,
+                                      @JsonProperty("_meta") @Nullable Map<String, Object> meta) implements McpSchema.ElicitRequest {
+        @Override
+        @JsonIgnore
+        public String mode() {
+            return McpSchema.ElicitFormRequest.MODE;
+        }
     }
 }

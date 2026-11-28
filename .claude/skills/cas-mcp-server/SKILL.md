@@ -100,6 +100,13 @@ description: "Review and extend the CAS MCP server (support/cas-server-support-m
   person accepts with `confirm: true`; without the client capability (or a `null` exchange in bean-level tests) the call
   proceeds with a warning. New write tools must add that parameter, or they run unconfirmed. The audit interceptor drops the
   exchange from recorded arguments. `spring.ai.mcp.server.request-timeout` bounds the wait.
+- The MCP SDK's `McpSchema.ElicitFormRequest` cannot be written by Jackson 3 (its `mode` is both the type id and a
+  property); send `CasMcpConfirmationInterceptor.ConfirmationRequest` instead. Long write tools take a trailing
+  `McpSchema.CallToolRequest` (Spring AI injects it; it carries the client's progress token) and report through
+  `CasMcpProgress.of(exchange, request).report(...)`. Both context arguments are left out of audit records and confirmation
+  messages (`CasMcpConfirmationInterceptor.isMcpContext`).
+- The MCP endpoint's HTTP Basic authentication shares CAS's one security filter chain; `CasMcpBasicAuthenticationPostProcessor`
+  keeps it to the MCP endpoint, or it would refuse OAuth token requests that authenticate clients with HTTP Basic.
 - Prompts live in `CasMcpPrompts` (`@McpPrompt`, `@McpArg`, `McpSchema.GetPromptResult`, `@PreAuthorize` MCP_ADMIN, not
   audited); the prompt capability is on in the webapp and in `BaseCasMcpTests`.
 - MCP unit tests carry `@Tag("MCP")` (`./testcas.sh --category mcp`, or `testMCP`); the runtime hints test stays `Native`.

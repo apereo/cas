@@ -80,6 +80,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.Cookie;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -399,22 +400,26 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest(), new MockHttpServletResponse()));
         try {
             assertEquals("Only session references returned by findSessions are accepted",
-                casAdministrationTools.revokeSessions(username, ticketIds.getFirst(), null).reason());
-            assertNotNull(casAdministrationTools.revokeSessions("someone-else", CasMcpSessionReferences.of(ticketIds.getFirst()), null).reason());
+                casAdministrationTools.revokeSessions(username, ticketIds.getFirst(), null, null).reason());
+            assertNotNull(casAdministrationTools.revokeSessions("someone-else", CasMcpSessionReferences.of(ticketIds.getFirst()), null, null).reason());
             assertNotNull(ticketRegistry.getTicket(ticketIds.getFirst()));
 
             val reference = CasMcpSessionReferences.of(ticketIds.getFirst());
-            val single = casAdministrationTools.revokeSessions(username, reference, null);
+            val single = casAdministrationTools.revokeSessions(username, reference, null, null);
             assertEquals(1, single.count(), single::toString);
             assertEquals(reference, single.sessions().getFirst().sessionReference());
             assertNull(ticketRegistry.getTicket(ticketIds.getFirst()));
             assertNotNull(ticketRegistry.getTicket(ticketIds.getLast()));
 
-            val all = casAdministrationTools.revokeSessions(username, null, null);
+            val exchange = mock(McpSyncServerExchange.class);
+            val all = casAdministrationTools.revokeSessions(username, null, exchange,
+                new McpSchema.CallToolRequest("revokeSessions", Map.of("username", username), Map.of("progressToken", 7)));
             assertEquals(1, all.count(), all::toString);
+            verify(exchange).progressNotification(argThat(notification -> Integer.valueOf(7).equals(notification.progressToken())
+                && notification.progress() == 1D && notification.total() == 1D));
             assertEquals(0, ticketRegistry.countSessionsFor(username));
             assertTrue(ticketIds.stream().noneMatch(all.toString()::contains), all::toString);
-            assertEquals(0, casAdministrationTools.revokeSessions(username, null, null).count());
+            assertEquals(0, casAdministrationTools.revokeSessions(username, null, null, null).count());
         } finally {
             RequestContextHolder.resetRequestAttributes();
         }
@@ -526,6 +531,10 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         verify(unsupported, never()).createElicitation(any());
         verify(unsupported).loggingNotification(argThat(notification -> notification.level() == McpSchema.LoggingLevel.WARNING
             && notification.data().contains(logger)));
+
+        val request = JsonMapper.builder().build().writeValueAsString(new McpSchema.JSONRPCRequest(McpSchema.JSONRPC_VERSION,
+            McpSchema.METHOD_ELICITATION_CREATE, "1", new CasMcpConfirmationInterceptor.ConfirmationRequest("Go ahead?", Map.of("type", "object"), null)));
+        assertTrue(request.contains("\"mode\":\"form\"") && request.contains("\"requestedSchema\"") && !request.contains("_meta"), request);
     }
 
     @Test
@@ -592,7 +601,7 @@ class CasMcpToolsTests extends BaseCasMcpTests {
     @Test
     @WithMockUser(roles = "MCP_ADMIN")
     void verifyWriteToolsRequireOperatorRole() {
-        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.revokeSessions("casuser", null, null));
+        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.revokeSessions("casuser", null, null, null));
         assertThrows(AccessDeniedException.class, () -> casAdministrationTools.releaseThrottledLogins("casuser", null, null));
         assertThrows(AccessDeniedException.class, () -> casAdministrationTools.setServiceEnabled(1, false, null));
         assertThrows(AccessDeniedException.class, () -> casAdministrationTools.setLogLevel("org.apereo.cas", "DEBUG", null));
@@ -603,7 +612,7 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         assertThrows(AccessDeniedException.class, () -> casOAuthAdministrationTools.revokeOAuthTokens("casuser", null, null));
         assertThrows(AccessDeniedException.class, () -> casOAuthAdministrationTools.rotateClientSecret("client", null, null, null));
         assertThrows(AccessDeniedException.class, () -> casServiceAdministrationTools.saveServiceDefinition("{}", null));
-        assertThrows(AccessDeniedException.class, () -> casSamlIdPAdministrationTools.refreshSamlMetadata("https://sp.example.org", null));
+        assertThrows(AccessDeniedException.class, () -> casSamlIdPAdministrationTools.refreshSamlMetadata("https://sp.example.org", null, null));
         assertThrows(AccessDeniedException.class, () -> casPasswordManagementAdministrationTools.unlockAccount("casuser", null));
         assertThrows(AccessDeniedException.class, () -> casNotificationAdministrationTools.sendTestNotification("casuser",
             CasNotificationAdministrationTools.NotificationChannel.EMAIL, "cas@example.org", null, null));
@@ -755,7 +764,7 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         assertEquals("Heimdall is not configured", casHeimdallTools.checkAuthorization("casuser", "API", "GET", "/api", null, null, null).reason());
         val unknownEntityId = "https://sp-" + UUID.randomUUID() + ".example.org";
         assertEquals("No SAML2 service provider registration matches " + unknownEntityId,
-            casSamlIdPAdministrationTools.refreshSamlMetadata(unknownEntityId, null).reason());
+            casSamlIdPAdministrationTools.refreshSamlMetadata(unknownEntityId, null, null).reason());
         val notification = casNotificationAdministrationTools.sendTestNotification("casuser",
             CasNotificationAdministrationTools.NotificationChannel.EMAIL, "cas@example.org", null, null);
         assertFalse(notification.sent(), notification::toString);

@@ -93,6 +93,8 @@ import org.apereo.cas.webauthn.storage.WebAuthnCredentialRepository;
 import com.nimbusds.jwt.JWTClaimsSet;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGetGroupsResult;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGroup;
+import io.modelcontextprotocol.server.McpSyncServerExchange;
+import io.modelcontextprotocol.spec.McpSchema;
 import lombok.val;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -431,7 +433,7 @@ class CasMcpAutoConfigurationTests {
         val tools = new CasAdministrationTools(mock(TicketRegistry.class), mock(ServicesManager.class), mock(CasMcpEvaluationContextFactory.class),
             beanFactory.getBeanProvider(SingleLogoutRequestExecutor.class), beanFactory.getBeanProvider(ThrottledSubmissionsStore.class),
             beanFactory.getBeanProvider(LoggingSystem.class));
-        assertEquals("Single logout is not available", tools.revokeSessions("casuser", null, null).reason());
+        assertEquals("Single logout is not available", tools.revokeSessions("casuser", null, null, null).reason());
         assertEquals("No throttle store is available", tools.releaseThrottledLogins("casuser", null, null).reason());
         assertEquals("The logging system is not available", tools.setLogLevel("org.apereo.cas", "DEBUG", null).reason());
         assertEquals("No registered service has this id", tools.setServiceEnabled(1, false, null).reason());
@@ -639,15 +641,20 @@ class CasMcpAutoConfigurationTests {
         when(cachedResult.getEntityDescriptor()).thenReturn(Optional.empty());
         val metadataResolver = mock(SamlRegisteredServiceCachingMetadataResolver.class);
         when(metadataResolver.resolve(any(), any())).thenReturn(cachedResult);
+        val exchange = mock(McpSyncServerExchange.class);
+        val toolRequest = new McpSchema.CallToolRequest("refreshSamlMetadata", Map.of("entityId", "https://sp.example.org"),
+            Map.of("progressToken", "refresh-1"));
         val refreshed = new CasSamlIdPAdministrationTools(servicesManager, providerOf(SamlRegisteredServiceCachingMetadataResolver.class, metadataResolver))
-            .refreshSamlMetadata("https://sp.example.org", null);
+            .refreshSamlMetadata("https://sp.example.org", exchange, toolRequest);
         assertTrue(refreshed.invalidated());
         assertTrue(refreshed.resolved());
         verify(metadataResolver).invalidate(eq(samlService), any());
+        verify(exchange, times(2)).progressNotification(argThat(notification -> "refresh-1".equals(notification.progressToken())
+            && notification.total() == 2D && notification.message().contains("https://sp.example.org")));
         val failingResolver = mock(SamlRegisteredServiceCachingMetadataResolver.class);
         doThrow(new IllegalStateException("Cache is unavailable")).when(failingResolver).invalidate(any(), any());
         val failed = new CasSamlIdPAdministrationTools(servicesManager, providerOf(SamlRegisteredServiceCachingMetadataResolver.class, failingResolver))
-            .refreshSamlMetadata("https://sp.example.org", null);
+            .refreshSamlMetadata("https://sp.example.org", null, null);
         assertFalse(failed.invalidated());
         assertTrue(failed.reason().contains("Cache is unavailable"));
 

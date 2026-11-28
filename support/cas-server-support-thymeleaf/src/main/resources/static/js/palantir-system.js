@@ -152,9 +152,9 @@ async function initializeSystemOperations() {
             if (overview !== null) {
                 updateHealthChart(overview);
                 healthRequestPending = false;
-                return;
+                return true;
             }
-            $.ajax({
+            return Promise.resolve($.ajax({
                 url: CasActuatorEndpoints.health(),
                 method: "GET",
                 success: function (response) {
@@ -174,6 +174,11 @@ async function initializeSystemOperations() {
                 complete: function () {
                     healthRequestPending = false;
                 }
+            })).catch(xhr => {
+                if (xhr?.status === 503) {
+                    return true;
+                }
+                throw xhr;
             });
         });
     }
@@ -194,10 +199,10 @@ async function initializeSystemOperations() {
             return;
         }
         if (statisticsRequestPending) {
-            return;
+            return null;
         }
         statisticsRequestPending = true;
-        $.get(CasActuatorEndpoints.statistics(), response => {
+        return $.get(CasActuatorEndpoints.statistics(), response => {
             statisticsCounted = Date.now();
             const total = Number(response.tickets);
             const types = (Array.isArray(response.ticketsByType) ? response.ticketsByType : [])
@@ -228,10 +233,10 @@ async function initializeSystemOperations() {
      */
     async function configureSlowestEndpoints() {
         if (!slowestEndpointsChart || slowestRequestPending) {
-            return;
+            return null;
         }
         slowestRequestPending = true;
-        $.get(`${retrieveDashboardUrl()}/overview`, {sections: "endpoints"}, response => {
+        return $.get(`${retrieveDashboardUrl()}/overview`, {sections: "endpoints"}, response => {
             slowestMeasured = Date.now();
             const endpoints = response?.sections?.endpoints;
             if (!endpoints || endpoints.unavailable) {
@@ -272,10 +277,10 @@ async function initializeSystemOperations() {
             return;
         }
         if (providersRequestPending) {
-            return;
+            return null;
         }
         providersRequestPending = true;
-        $.get(`${CasActuatorEndpoints.auditLog()}/summary`, {
+        return $.get(`${CasActuatorEndpoints.auditLog()}/summary`, {
             interval: "PT2H",
             actions: "AUTHENTICATION_EVENT_TRIGGERED",
             groupBy: "target"
@@ -329,10 +334,10 @@ async function initializeSystemOperations() {
             return;
         }
         if (signInsRequestPending) {
-            return;
+            return null;
         }
         signInsRequestPending = true;
-        $.get(`${CasActuatorEndpoints.auditLog()}/summary`, {interval: "PT2H", actions: SIGN_IN_SERIES.join(",")}, response => {
+        return $.get(`${CasActuatorEndpoints.auditLog()}/summary`, {interval: "PT2H", actions: SIGN_IN_SERIES.join(",")}, response => {
             signInsCounted = Date.now();
             const chartArea = $("#signInsChart").closest(".palantir-sign-ins-chart");
             if (!response?.supported) {
@@ -824,8 +829,9 @@ async function initializeSystemOperations() {
         });
 
         const availableMetrics = await fetchAvailableMetricNames();
+        const reads = [];
         if (availableMetrics.has("http.server.requests")) {
-            $.get(`${CasActuatorEndpoints.metrics()}/http.server.requests`, response => {
+            reads.push($.get(`${CasActuatorEndpoints.metrics()}/http.server.requests`, response => {
                 let count = response.measurements[0].value;
                 let totalTime = response.measurements[1].value.toFixed(2);
                 let maxTime = response.measurements[2].value.toFixed(2);
@@ -835,10 +841,10 @@ async function initializeSystemOperations() {
             }).fail((xhr, status, error) => {
                 console.error("Error fetching data:", error);
                 displayBanner(xhr);
-            });
+            }));
         }
         if (availableMetrics.has("http.server.requests.active")) {
-            $.get(`${CasActuatorEndpoints.metrics()}/http.server.requests.active`, response => {
+            reads.push($.get(`${CasActuatorEndpoints.metrics()}/http.server.requests.active`, response => {
                 let active = response.measurements[0].value;
                 let duration = response.measurements[1].value.toFixed(2);
                 $("#httpRequestsActive").text(active);
@@ -846,11 +852,12 @@ async function initializeSystemOperations() {
             }).fail((xhr, status, error) => {
                 console.error("Error fetching data:", error);
                 displayBanner(xhr);
-            });
+            }));
         }
         await configureLiveMemory();
         await configureHttpRequestResponses();
         configureAuditEventsChart();
+        return palantirAllRead(reads);
     }
 
     const systemTable = $("#systemTable").DataTable({
@@ -1348,7 +1355,7 @@ async function initializeSystemOperations() {
                 work.push(configureMultifactorProviders());
             }
         }
-        return work.length > 0 ? Promise.all(work) : null;
+        return work.length > 0 ? palantirAllRead(work) : null;
     }, {tab: Tabs.SYSTEM, status: "#systemstatus-tab, #httprequests-tab", focus: true});
 
     if ($("#systeminfo-tab").is(":visible")) {
@@ -1356,7 +1363,7 @@ async function initializeSystemOperations() {
     }
 
     await configureHeapDumpAnalysis();
-    await PalantirPolling.counts(refreshSystem, Promise.all([
+    await PalantirPolling.counts(refreshSystem, palantirAllRead([
         configureSystemData(),
         configureStatistics(),
         configureSignIns(),
@@ -1365,7 +1372,7 @@ async function initializeSystemOperations() {
         configureHealthChart(),
         configureSystemInfo(),
         configureSystemMetrics()
-    ])).catch(error => console.error("Unable to read the system's state:", error));
+    ]));
 
     $("button[name=shutdownServerButton]").off().on("click", function () {
         PalantirDialogs.confirm({

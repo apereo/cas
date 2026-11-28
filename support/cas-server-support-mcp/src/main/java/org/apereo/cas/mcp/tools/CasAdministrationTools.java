@@ -5,6 +5,7 @@ import org.apereo.cas.logout.LogoutRequestStatus;
 import org.apereo.cas.logout.slo.SingleLogoutRequestContext;
 import org.apereo.cas.logout.slo.SingleLogoutRequestExecutor;
 import org.apereo.cas.mcp.CasMcpEvaluationContextFactory;
+import org.apereo.cas.mcp.CasMcpProgress;
 import org.apereo.cas.mcp.CasMcpSessionReferences;
 import org.apereo.cas.services.ChainingRegisteredServiceAccessStrategy;
 import org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy;
@@ -17,6 +18,7 @@ import org.apereo.cas.web.support.ThrottledSubmission;
 import org.apereo.cas.web.support.ThrottledSubmissionsStore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
+import io.modelcontextprotocol.spec.McpSchema;
 import lombok.RequiredArgsConstructor;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
@@ -62,6 +64,7 @@ public class CasAdministrationTools {
      * @param username         the username
      * @param sessionReference the session reference of a single session, optional
      * @param exchange the MCP exchange, to ask the person at the MCP client to confirm
+     * @param request  the tool call request, which carries the progress token of the client
      * @return the ended sessions
      */
     @McpTool(description = "End the single sign-on sessions of a person, or a single session given its session reference from "
@@ -78,7 +81,8 @@ public class CasAdministrationTools {
         final String username,
         @McpToolParam(description = "Only end the session with this session reference, as returned by findSessions", required = false)
         @Nullable final String sessionReference,
-        @Nullable final McpSyncServerExchange exchange) {
+        @Nullable final McpSyncServerExchange exchange,
+        final McpSchema.@Nullable CallToolRequest request) {
         val executor = singleLogoutRequestExecutor.getIfAvailable();
         if (executor == null) {
             return new RevokedSessions(username, 0, List.of(), "Single logout is not available");
@@ -98,10 +102,12 @@ public class CasAdministrationTools {
             }
         }
         val httpExchange = casMcpEvaluationContextFactory.currentHttpExchange();
-        val revoked = ticketIds.stream()
-            .map(ticketId -> {
-                val requests = executor.execute(ticketId, httpExchange.request(), httpExchange.response());
-                return new RevokedSession(CasMcpSessionReferences.of(ticketId),
+        val progress = CasMcpProgress.of(exchange, request);
+        val revoked = IntStream.range(0, ticketIds.size())
+            .mapToObj(index -> {
+                val requests = executor.execute(ticketIds.get(index), httpExchange.request(), httpExchange.response());
+                progress.report(index + 1, ticketIds.size(), "Ended session %s of %s".formatted(index + 1, ticketIds.size()));
+                return new RevokedSession(CasMcpSessionReferences.of(ticketIds.get(index)),
                     count(requests, LogoutRequestStatus.SUCCESS), count(requests, LogoutRequestStatus.FAILURE));
             })
             .toList();

@@ -743,6 +743,20 @@ class PalantirBusy {
 }
 
 /**
+ * Wait for every read of a poll that makes several, so none is still on its way when the poll counts as done, and tell
+ * whether they all answered; a read that failed is logged.
+ *
+ * @param reads what each read started
+ * @returns {Promise<boolean>} true when every read answered, false when any failed
+ */
+async function palantirAllRead(reads) {
+    const results = await Promise.allSettled(reads);
+    const failed = results.filter(result => result.status === "rejected");
+    failed.forEach(result => console.debug("A read did not answer", result.reason));
+    return failed.length === 0 && !results.some(result => result.value === false);
+}
+
+/**
  * The one scheduler of everything Palantir reads again on its own, such as a table of events or the charts of a page.
  * Each poll says when it applies, such as only while its page or panel is shown; a single clock then runs the polls
  * that apply as often as the refresh interval in the settings says, so a change of the interval applies at once.

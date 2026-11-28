@@ -1,9 +1,9 @@
 package org.apereo.cas.mcp.audit;
 
 import module java.base;
+import org.apereo.cas.mcp.CasMcpConfirmationInterceptor;
 import org.apereo.cas.mcp.CasMcpOperationNotConfirmedException;
 import org.apereo.cas.mcp.oauth.CasMcpBearerTokenAuthentication;
-import io.modelcontextprotocol.server.McpSyncServerExchange;
 import lombok.RequiredArgsConstructor;
 import lombok.val;
 import org.aopalliance.intercept.MethodInterceptor;
@@ -94,7 +94,7 @@ public class CasMcpAuditInterceptor implements MethodInterceptor {
         val parameters = invocation.getMethod().getParameters();
         val values = invocation.getArguments();
         return IntStream.iterate(0, i -> i < parameters.length && i < values.length, i -> i + 1)
-            .filter(i -> values[i] != null && !(values[i] instanceof McpSyncServerExchange))
+            .filter(i -> values[i] != null && !CasMcpConfirmationInterceptor.isMcpContext(values[i]))
             .boxed()
             .collect(Collectors.toMap(i -> parameters[i].getName(),
                 i -> StringUtils.abbreviate(String.valueOf(values[i]), MAX_ARGUMENT_LENGTH), (a, b) -> b, LinkedHashMap::new));

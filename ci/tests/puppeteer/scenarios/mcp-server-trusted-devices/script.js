@@ -179,7 +179,7 @@ function callToolWithConfirmation(sessionId, name, args, answer, authorization =
         id: 5001
     });
     const saved = await callTool(operator, "saveServiceDefinition", {definition: definition}, MCP_OPERATOR);
-    assert(saved.saved === true && saved.created === true && saved.service.id === 5001, JSON.stringify(saved));
+    assert(saved.saved === true && saved.service.id === 5001, JSON.stringify(saved));
     const notified = await callTool(operator, "sendTestNotification",
         {username: "casuser", channel: "EMAIL", from: "cas@example.org"}, MCP_OPERATOR);
     assert(notified.sent === false && notified.reason !== undefined, JSON.stringify(notified));

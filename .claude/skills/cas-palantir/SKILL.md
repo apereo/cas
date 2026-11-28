@@ -231,7 +231,8 @@ General view, theme and template rules are in the `cas-ui` skill.
 - A poll that fills a panel passes `status: "#panel"` (and `focus: true` when its run checks the panel itself), so the
   panel shows when it last read, whether it is paused, waiting in the background or failed, with Pause. A run reports
   failure by rejecting or answering `false` (never by catching and finishing normally), and `null` when it read
-  nothing. A page's first read goes through the returned run, or through `PalantirPolling.counts(run, started)`, so
+  nothing. Every request a run starts is returned or awaited, never left running, and a run that makes several reads
+  waits for all of them with `palantirAllRead(reads)`. A page's first read goes through the returned run, or through `PalantirPolling.counts(run, started)`, so
   the pill does not wait for the clock. A lookup passes `showing` so a failure names what the old results are of. A panel with a toolbar marks the pill's place with
   `data-palantir-poll-status`.
 - `palantirSettings()` is read from the browser once and kept; whatever writes the settings calls

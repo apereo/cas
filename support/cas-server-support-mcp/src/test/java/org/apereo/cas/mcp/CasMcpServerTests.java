@@ -65,6 +65,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import java.security.cert.X509Certificate;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -198,6 +199,14 @@ class CasMcpServerTests {
 
         @Test
         void verifyProtectedResourceMetadata() throws Throwable {
+            val clientCredentials = httpBasic("mcp-agent", "mcp-agent+secret%value&1");
+            mockMvc.perform(get("/.well-known/oauth-protected-resource/mcp").with(clientCredentials).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+            mockMvc.perform(post(MCP_ENDPOINT).with(clientCredentials)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                    .content(jsonRpcRequest("tools/list", "{}")))
+                .andExpect(status().isUnauthorized());
             mockMvc.perform(get("/.well-known/oauth-protected-resource/mcp").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resource").value("https://cas.example.org:8443/cas/mcp"))
@@ -1110,6 +1119,7 @@ class CasMcpServerTests {
                 assertEquals(List.of(!NON_DESTRUCTIVE_WRITE_TOOLS.contains(tool)), JsonPath.read(response, prefix + ".annotations.destructiveHint"), response);
                 assertFalse(JsonPath.<List<Object>>read(response, prefix + ".outputSchema").isEmpty(), tool);
                 assertEquals(List.of(), JsonPath.read(response, prefix + ".inputSchema.properties.exchange"), response);
+                assertEquals(List.of(), JsonPath.read(response, prefix + ".inputSchema.properties.request"), response);
             }
         }
 

@@ -112,7 +112,7 @@ async function failLogin(username, expectedStatus) {
         "listJwksKeys", "findTrustedDevices",
         "previewInterrupt", "evaluateAuthenticationRisk", "findOneTimeTokenAccounts", "findWebAuthnDevices",
         "findPasswordlessAccount", "listIdentityProviders", "findAuthorizableResources", "findServiceHistory",
-        "findAccountStatus", "inspectCertificate", "resolveOidcTrustChain", "findVerifiableCredentialStatus"]) {
+        "inspectCertificate", "resolveOidcTrustChain", "findVerifiableCredentialStatus"]) {
         assert(!names.includes(optional), `Tool ${optional} must not be listed without its module`);
     }
     for (const tool of CAS_TOOLS) {

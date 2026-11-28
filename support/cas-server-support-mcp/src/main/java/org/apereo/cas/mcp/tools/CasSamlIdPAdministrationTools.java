@@ -1,11 +1,13 @@
 package org.apereo.cas.mcp.tools;
 
 import module java.base;
+import org.apereo.cas.mcp.CasMcpProgress;
 import org.apereo.cas.services.ServicesManager;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
 import org.apereo.cas.support.saml.services.idp.metadata.cache.SamlRegisteredServiceCachingMetadataResolver;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
+import io.modelcontextprotocol.spec.McpSchema;
 import lombok.RequiredArgsConstructor;
 import lombok.val;
 import net.shibboleth.shared.resolver.CriteriaSet;
@@ -36,6 +38,7 @@ public class CasSamlIdPAdministrationTools {
      *
      * @param entityId the entity id of the service provider
      * @param exchange the MCP exchange, to ask the person at the MCP client to confirm
+     * @param request  the tool call request, which carries the progress token of the client
      * @return whether the metadata resolves again
      */
     @McpTool(description = "Drop the cached metadata of a SAML2 service provider, so that CAS reads it again from its metadata "
@@ -50,7 +53,8 @@ public class CasSamlIdPAdministrationTools {
     public RefreshedMetadata refreshSamlMetadata(
         @McpToolParam(description = "The entity id of the SAML2 service provider")
         final String entityId,
-        @Nullable final McpSyncServerExchange exchange) {
+        @Nullable final McpSyncServerExchange exchange,
+        final McpSchema.@Nullable CallToolRequest request) {
         val resolver = metadataResolver.getIfAvailable();
         if (resolver == null) {
             return RefreshedMetadata.refused(entityId, "The SAML2 identity provider is not configured");
@@ -66,6 +70,7 @@ public class CasSamlIdPAdministrationTools {
         if (registeredService == null) {
             return RefreshedMetadata.refused(entityId, "No SAML2 service provider registration matches " + entityId);
         }
+        val progress = CasMcpProgress.of(exchange, request);
         val criteria = new CriteriaSet(new EntityIdCriterion(entityId), new EntityRoleCriterion(SPSSODescriptor.DEFAULT_ELEMENT_NAME));
         try {
             resolver.invalidate(registeredService, criteria);
@@ -73,11 +78,13 @@ public class CasSamlIdPAdministrationTools {
             return new RefreshedMetadata(entityId, registeredService.getId(), registeredService.getName(),
                 registeredService.getMetadataLocation(), false, false, null, "The cached metadata cannot be dropped: " + messageOf(e));
         }
+        progress.report(1, 2, "Dropped the cached metadata of " + entityId + "; resolving it from " + registeredService.getMetadataLocation());
         try {
             val result = resolver.resolve(registeredService, criteria);
             val resolved = result != null && result.isResolved();
             val entityDescriptor = resolved ? result.getEntityDescriptor().orElse(null) : null;
             val validUntil = entityDescriptor != null ? entityDescriptor.getValidUntil() : null;
+            progress.report(2, 2, resolved ? "Resolved the metadata of " + entityId : "Could not resolve the metadata of " + entityId);
             return new RefreshedMetadata(entityId, registeredService.getId(), registeredService.getName(),
                 registeredService.getMetadataLocation(), true, resolved, validUntil != null ? validUntil.toString() : null,
                 resolved ? null : "Metadata could not be resolved from " + registeredService.getMetadataLocation());

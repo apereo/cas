@@ -180,7 +180,7 @@ async function initializeLoggingOperations() {
          */
         async function refreshLogData() {
             if (logSources.length === 0 || !isPalantirPollingContextActive(Tabs.LOGGING, "#logdatastream-tab")) {
-                return;
+                return null;
             }
             const level = $("#logLevelFilter").val();
             const count = Number($("#logCountFilter").val()) || 25;
@@ -210,7 +210,7 @@ async function initializeLoggingOperations() {
         function refreshLogFile() {
             if (!CasActuatorEndpoints.logFile()
                 || !isPalantirPollingContextActive(Tabs.LOGGING, "#logdatastream-tab")) {
-                return;
+                return null;
             }
             const logFileStream = $("#logFileStream");
             return $.ajax({
@@ -228,7 +228,8 @@ async function initializeLoggingOperations() {
         }
 
         const refreshActiveLogStreams = PalantirPolling.every("log streams",
-            () => Promise.all([refreshLogData(), refreshLogFile()]).then(answers => !answers.includes(false)),
+            () => Promise.all([refreshLogData(), refreshLogFile()])
+                .then(answers => answers.includes(false) ? false : answers.every(answer => answer === null) ? null : true),
             {tab: Tabs.LOGGING, panel: "#logdatastream-tab", status: "#logdatastream-tab"});
 
         refreshActiveLogStreams();
