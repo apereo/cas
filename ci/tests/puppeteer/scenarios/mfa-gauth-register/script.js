@@ -46,10 +46,30 @@ async function verifyReplayAndWindow(page, otpConfig, usedOtp) {
     }
 }
 
+/**
+ * The error banner title and the cancel button of the registration confirmation dialog come from the message
+ * bundle, so they are translated rather than shown as hardcoded English text.
+ */
+async function verifyTranslatedLabels() {
+    const browser = await cas.newBrowser(cas.browserOptions());
+    const page = await cas.newPage(browser);
+    await cas.gotoLoginWithAuthnMethod(page, undefined, "mfa-gauth", "es");
+    await cas.loginWith(page);
+    await cas.sleep(2000);
+    const titles = await page.$$eval("#confirm-reg-dialog .banner-danger h3", (elements) => elements.map((el) => el.textContent.trim()));
+    await cas.log(`Error banner titles: ${titles}`);
+    assert.deepStrictEqual(titles, ["Error"]);
+    const cancelLabels = await page.$$eval("#confirm-reg-dialog .button-cancel .mdc-button__label", (elements) => elements.map((el) => el.textContent.trim()));
+    await cas.log(`Cancel button labels: ${cancelLabels}`);
+    assert.deepStrictEqual(cancelLabels, ["Cancelar"]);
+    await cas.closeBrowser(browser);
+}
+
 (async () => {
 
     await cas.doRequest("https://localhost:8443/cas/actuator/gauthCredentialRepository", "DELETE");
-    
+    await verifyTranslatedLabels();
+
     const browser = await cas.newBrowser(cas.browserOptions());
     const page = await cas.newPage(browser);
     
