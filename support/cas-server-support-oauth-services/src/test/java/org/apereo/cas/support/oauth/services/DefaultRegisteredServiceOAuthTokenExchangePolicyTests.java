@@ -29,12 +29,17 @@ class DefaultRegisteredServiceOAuthTokenExchangePolicyTests {
         val policy = new DefaultRegisteredServiceOAuthTokenExchangePolicy()
             .setAllowedAudience(CollectionUtils.wrapSet(".*"))
             .setAllowedTokenTypes(Set.of(".*access-token.*"))
-            .setAllowedActorTokenTypes(Set.of(".*"));
+            .setAllowedActorTokenTypes(Set.of(".*"))
+            .setRequireActorToken(true)
+            .setMaxTimeToLive("PT5M");
         assertTrue(policy.isTokenExchangeAllowed(new OAuthRegisteredService(), Set.of("resource"),
             Set.of("audience"), "access-token"));
         MAPPER.writeValue(JSON_FILE, policy);
         val strategyRead = MAPPER.readValue(JSON_FILE, DefaultRegisteredServiceOAuthTokenExchangePolicy.class);
         assertEquals(policy, strategyRead);
+        assertTrue(strategyRead.requiresActorToken());
+        assertEquals("PT5M", strategyRead.getMaxTimeToLive());
+        assertFalse(new DefaultRegisteredServiceOAuthTokenExchangePolicy().requiresActorToken());
     }
 
     @Test

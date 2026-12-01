@@ -759,6 +759,14 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   issued to another client issues the exchanged token for a service of the requesting client, as other grants do. It
   carried the service of the other client, which the issuer of token introspection, the attribute release of the user
   profile and ID token, and the count of active access tokens were then based on.
+- {: .new data-area="oidc"} The [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) policy of an
+  application can require an actor token, `requireActorToken`, so that its exchanges are always delegation and never
+  impersonate the subject, and can cap the lifetime of exchanged tokens, `maxTimeToLive`: exchanged access and ID tokens
+  and the refresh token of native SSO live no longer than that. Palantir edits both.
+- {: .fixed data-area="oidc"} The record CAS keeps of the tokens issued from a redeemed authorization code, with
+  `cas.authn.oauth.code.remove-related-access-tokens`{: .cas-setting}, no longer counts toward the
+  [maximum number of active access tokens](../authentication/OAuth-Authentication-TokenExpirationPolicy.html) of the
+  application while it lasts.
 - {: .fixed data-area="oidc"} Security: revoking the subject token of a
   [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) revokes the tokens exchanged from it, and
   those exchanged from them in turn. They outlived it before: the revocation endpoint, the refresh token that issued the

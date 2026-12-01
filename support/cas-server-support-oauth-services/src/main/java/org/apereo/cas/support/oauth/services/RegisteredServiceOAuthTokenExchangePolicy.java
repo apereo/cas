@@ -4,6 +4,7 @@ import module java.base;
 import org.apereo.cas.authentication.Authentication;
 import org.apereo.cas.services.RegisteredService;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import org.jspecify.annotations.Nullable;
 
 /**
  * This is {@link RegisteredServiceOAuthTokenExchangePolicy}.
@@ -89,5 +90,27 @@ public interface RegisteredServiceOAuthTokenExchangePolicy extends Serializable 
      */
     default boolean definesAllowedAudience() {
         return false;
+    }
+
+    /**
+     * Whether a token exchange must name an actor: the exchange is then delegation only, and a request without an actor
+     * token, which would impersonate the subject, is refused. The device secret of native SSO is a proof of the subject
+     * token rather than an actor, so it does not satisfy this.
+     *
+     * @return true/false
+     */
+    default boolean requiresActorToken() {
+        return false;
+    }
+
+    /**
+     * The longest an exchanged token may live, as an ISO-8601 duration or a number of seconds; the exchanged token never
+     * outlives the subject token either. It applies to exchanged access and ID tokens, and to the refresh token of
+     * native SSO.
+     *
+     * @return the maximum time to live, or null when there is none
+     */
+    default @Nullable String getMaxTimeToLive() {
+        return null;
     }
 }

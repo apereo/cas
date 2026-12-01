@@ -221,6 +221,31 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
     });
 
+    createSelectField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        labelTitle: "Require Actor Token:",
+        paramName: "tokenExchangePolicy.requireActorToken",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        options: [
+            {value: "", text: "UNDEFINED", selected: true},
+            {value: "true", text: "TRUE"},
+            {value: "false", text: "FALSE"}
+        ],
+        helpText: "Specifies whether token exchange is delegation only: a request without an actor token is refused. The device secret of native SSO is not an actor."
+    });
+
+    createInputField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        labelTitle: "Maximum Time to Live",
+        name: "registeredServiceOAuthTokenExchangePolicyMaxTimeToLive",
+        paramName: "tokenExchangePolicy.maxTimeToLive",
+        required: false,
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        title: "Define the longest an exchanged access or ID token, or the refresh token of native SSO, may live, as an ISO-8601 duration such as PT5M or a number of seconds. Exchanged tokens never outlive the subject token either."
+    });
+
     createMappedInputField({
         header: "Required Actor Token Attributes",
         cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",

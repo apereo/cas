@@ -104,6 +104,11 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   The revocation endpoint, code replay and the token management endpoint use it. Such index records are created
   without a service: a transient ticket is a `ServiceAwareTicket`, and `ticketRegistry.countTicketsFor(service)` (the
   `maxActiveTokens` check) would count one that names the application.
+- Token exchange policy `requireActorToken` (interface `requiresActorToken()`, deliberately not a bean getter so Jackson
+  adds no property) is checked in the validator; the native SSO device secret does not satisfy it. `maxTimeToLive` is
+  applied by the generator's `limitExpirationToTokenExchangePolicy` to exchanged access tokens and, in
+  `generateRefreshToken` for the token exchange grant, to the native SSO refresh token, through the same
+  `limitExpiration` as the subject cap; exchanged ID tokens follow the access token.
 - Token exchange policy patterns match the whole value: resources and client-id lists case-sensitively
   (`RegisteredServiceOAuthResourceMatcher`), `allowedAudience`, the token-type lists and `requiredActorTokenAttributes`
   ignoring case (the policy's `matches`); never `RegexUtils.find`. Every requested audience must match.

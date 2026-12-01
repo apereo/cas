@@ -2,6 +2,7 @@ package org.apereo.cas.support.oauth.services;
 
 import module java.base;
 import org.apereo.cas.authentication.Authentication;
+import org.apereo.cas.configuration.support.DurationCapable;
 import org.apereo.cas.configuration.support.RegularExpressionCapable;
 import org.apereo.cas.services.RegisteredService;
 import org.apereo.cas.util.RegexUtils;
@@ -59,6 +60,11 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
 
     @RegularExpressionCapable
     private Set<String> allowedActorClientIds;
+
+    private boolean requireActorToken;
+
+    @DurationCapable
+    private @Nullable String maxTimeToLive;
 
     @Override
     public boolean isTokenExchangeAllowed(final RegisteredService registeredService, final Set<String> resources,
@@ -146,5 +152,10 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
     @Override
     public boolean definesAllowedAudience() {
         return allowedAudience != null;
+    }
+
+    @Override
+    public boolean requiresActorToken() {
+        return requireActorToken;
     }
 }

@@ -66,7 +66,8 @@ A [token exchange request](OAuth-ProtocolFlow-TokenExchange.html) requires the f
   refused with `interaction_required`; the application must then send the end-user through the authorization endpoint.
 - The token exchange policy for the client application must list, in `allowedSubjectClientIds`, the client ids of the
   applications whose ID tokens it may use to sign in the end-user. When the policy defines `allowedActorTokenTypes`,
-  it must include `urn:openid:params:token-type:device-secret`.
+  it must include `urn:openid:params:token-type:device-secret`. The policy must not set `requireActorToken`: the device
+  secret is no actor.
 
 ```json
 {
@@ -110,6 +111,7 @@ carry no `act` claim.
 
 Tokens issued by the exchange belong to that single sign-on session. An exchange for an access token also returns an ID
 token for the client application when the `openid` scope is granted, and a refresh token when the application is
-configured to receive refresh tokens; the refresh token ends with the single sign-on session. A requested ID token is
+configured to receive refresh tokens; the refresh token ends with the single sign-on session, and lives no longer than
+the `maxTimeToLive` of the token exchange policy, when the policy defines one. A requested ID token is
 returned in `access_token`, with the token type `N_A`, as the [token exchange](OAuth-ProtocolFlow-TokenExchange.html)
 describes.

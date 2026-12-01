@@ -85,6 +85,10 @@ public class OAuth20TokenExchangeGrantTypeTokenRequestValidator<T extends OAuth2
             extractActorClientId(request, actorTokenType.orElseThrow(), actorToken.get(), uProfile)
                 .ifPresent(actorClientId -> verifyActorClient(registeredService, actorClientId));
         }
+        val actorPresented = actorToken.isPresent() && actorTokenType.filter(type -> type != OAuth20TokenExchangeTypes.DEVICE_SECRET).isPresent();
+        FunctionUtils.throwIf(tokenExchangePolicy != null && tokenExchangePolicy.requiresActorToken() && !actorPresented,
+            () -> new IllegalArgumentException("Token exchange policy of client %s only allows delegation, with an actor token"
+                .formatted(registeredService.getClientId())));
 
         val resources = requestParameterResolver.resolveRequestedResources(request);
         val audience = requestParameterResolver.resolveRequestedAudience(request);

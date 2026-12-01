@@ -220,6 +220,33 @@ class OAuth20TokenExchangeGrantTypeTokenRequestValidatorTests extends AbstractOA
     }
 
     @Test
+    void verifyActorTokenRequiredByPolicy() throws Throwable {
+        val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy().setRequireActorToken(true));
+        servicesManager.save(service);
+        val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+        ticketRegistry.addTicket(subjectToken);
+        val actorToken = getAccessToken(service.getServiceId(), service.getClientId());
+        ticketRegistry.addTicket(actorToken);
+
+        authenticateClient(service.getClientId());
+        request.addParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        request.addParameter(OAuth20Constants.ACTOR_TOKEN, UUID.randomUUID().toString());
+        request.addParameter(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.DEVICE_SECRET.getType());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.ACTOR_TOKEN, actorToken.getId());
+        request.setParameter(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+        assertTrue(validator.validate(request, response));
+    }
+
+    @Test
     void verifyActorTokensOfAnotherClientNeedPolicy() throws Throwable {
         val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
             UUID.randomUUID().toString(), UUID.randomUUID().toString());

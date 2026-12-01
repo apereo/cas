@@ -19,6 +19,7 @@ import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.profile.OAuth20ProfileScopeToAttributesFilter;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
+import org.apereo.cas.support.oauth.services.RegisteredServiceOAuthTokenExchangePolicy;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.validator.token.OAuth20ExpiredTokenException;
 import org.apereo.cas.support.oauth.validator.token.device.InvalidOAuth20DeviceTokenException;
@@ -42,7 +43,9 @@ import org.apereo.cas.ticket.device.OAuth20DeviceUserCode;
 import org.apereo.cas.ticket.device.OAuth20DeviceUserCodeFactory;
 import org.apereo.cas.ticket.expiration.FixedInstantExpirationPolicy;
 import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
+import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshTokenExpirationPolicy;
 import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshTokenFactory;
+import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshTokenStandaloneExpirationPolicy;
 import org.apereo.cas.ticket.registry.TicketRegistry;
 import org.apereo.cas.util.CollectionUtils;
 import org.apereo.cas.util.LoggingUtils;
@@ -231,7 +234,9 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
 
     /*
      * The code is removed once redeemed, so a record of the tokens issued from it is kept for a while; if the code is
-     * presented again, those tokens are revoked (RFC 6749, section 4.1.2) without searching the registry for them.
+     * presented again, those tokens are revoked (RFC 6749, section 4.1.2) without searching the registry for them. The
+     * record names no service, so it is never counted among the tickets of the application, as the maximum number of
+     * active access tokens counts them.
      */
     private void recordTokensIssuedFromCode(final AccessTokenRequestContext tokenRequestContext,
                                             @Nullable final Ticket accessToken,
@@ -260,7 +265,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
                 val factory = (TransientSessionTicketFactory) ticketFactory.get(TransientSessionTicket.class);
                 val properties = new HashMap<String, Serializable>();
                 properties.put(OAuth20Utils.REDEEMED_CODE_TOKENS, tokens);
-                ticketRegistry.addTicket(factory.create(recordId, tokenRequestContext.getService(), properties));
+                ticketRegistry.addTicket(factory.create(recordId, properties));
             }
         }
     }
@@ -464,6 +469,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             responseType,
             OAuth20GrantTypes.TOKEN_EXCHANGE);
         limitExpirationToSubjectToken(exchangedToken, accessToken);
+        limitExpirationToTokenExchangePolicy(exchangedToken, tokenRequestContext);
         if (!tokenRequestContext.getTokenExchangeTargets().isEmpty()) {
             exchangedToken.setAudience(tokenRequestContext.getTokenExchangeTargets());
         }
@@ -506,14 +512,44 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
     protected void limitExpirationToSubjectToken(final OAuth20AccessToken exchangedToken, final OAuth20AccessToken subjectToken) {
         val subjectExpirationPolicy = subjectToken.getExpirationPolicy();
         val subjectExpiration = subjectExpirationPolicy == null ? null : subjectExpirationPolicy.toMaximumExpirationTime(subjectToken);
-        if (subjectExpiration != null && exchangedToken.getExpirationPolicy() instanceof final OAuth20AccessTokenExpirationPolicy policy) {
-            val timeToLive = Math.max(0L, Duration.between(exchangedToken.getCreationTime(), subjectExpiration).toSeconds());
-            if (timeToLive < policy.getTimeToLive()) {
-                val timeToIdle = Math.min(policy.getTimeToIdle(), timeToLive);
-                exchangedToken.setExpirationPolicy(policy instanceof OAuth20AccessTokenExpirationPolicy.OAuthAccessTokenSovereignExpirationPolicy
-                    ? new OAuth20AccessTokenExpirationPolicy.OAuthAccessTokenSovereignExpirationPolicy(timeToLive, timeToIdle)
-                    : new OAuth20AccessTokenExpirationPolicy(timeToLive, timeToIdle));
-            }
+        FunctionUtils.doIfNotNull(subjectExpiration, expiration -> limitExpiration(exchangedToken, expiration));
+    }
+
+    /**
+     * Limit the lifetime of a token issued by a token exchange to the maximum time to live of the token exchange policy
+     * of the requesting client, if it defines one: exchanged access tokens, and the refresh token of native SSO. An ID
+     * token issued by a token exchange follows the access token it is generated from. A value that names no positive
+     * duration, such as {@code 0}, {@code never}, {@code -1} or {@code infinite}, sets no limit.
+     *
+     * @param token               the token issued by the token exchange
+     * @param tokenRequestContext the token request context
+     */
+    protected void limitExpirationToTokenExchangePolicy(final OAuth20Token token, final AccessTokenRequestContext tokenRequestContext) {
+        Optional.ofNullable(tokenRequestContext.getRegisteredService())
+            .map(OAuthRegisteredService::getTokenExchangePolicy)
+            .map(RegisteredServiceOAuthTokenExchangePolicy::getMaxTimeToLive)
+            .filter(StringUtils::isNotBlank)
+            .map(Beans::newDuration)
+            .filter(maxTimeToLive -> maxTimeToLive.isPositive())
+            .ifPresent(maxTimeToLive -> limitExpiration(token, token.getCreationTime().plus(maxTimeToLive)));
+    }
+
+    /*
+     * Shorten the lifetime of an access or refresh token so that it expires no later than the given time. The token keeps
+     * the kind of its expiration policy, and an access token its idle timeout, which never exceeds the shortened lifetime.
+     */
+    private static void limitExpiration(final OAuth20Token token, final ZonedDateTime expiration) {
+        val timeToLive = Math.max(0L, Duration.between(token.getCreationTime(), expiration).toSeconds());
+        if (token.getExpirationPolicy() instanceof final OAuth20AccessTokenExpirationPolicy policy && timeToLive < policy.getTimeToLive()) {
+            val timeToIdle = Math.min(policy.getTimeToIdle(), timeToLive);
+            token.setExpirationPolicy(policy instanceof OAuth20AccessTokenExpirationPolicy.OAuthAccessTokenSovereignExpirationPolicy
+                ? new OAuth20AccessTokenExpirationPolicy.OAuthAccessTokenSovereignExpirationPolicy(timeToLive, timeToIdle)
+                : new OAuth20AccessTokenExpirationPolicy(timeToLive, timeToIdle));
+        } else if (token.getExpirationPolicy() instanceof final OAuth20RefreshTokenExpirationPolicy refreshPolicy
+            && timeToLive < refreshPolicy.getTimeToLive()) {
+            token.setExpirationPolicy(refreshPolicy instanceof OAuth20RefreshTokenStandaloneExpirationPolicy
+                ? new OAuth20RefreshTokenStandaloneExpirationPolicy(timeToLive)
+                : new OAuth20RefreshTokenExpirationPolicy(timeToLive));
         }
     }
 
@@ -635,6 +671,9 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             tokenRequestContext.getGrantType());
 
         refreshToken.setAuthorizationDetails(OAuth20Utils.getAuthorizationDetails(tokenRequestContext.getToken()));
+        if (tokenRequestContext.getGrantType() == OAuth20GrantTypes.TOKEN_EXCHANGE) {
+            limitExpirationToTokenExchangePolicy(refreshToken, tokenRequestContext);
+        }
 
         if (refreshToken.getExpirationPolicy().getTimeToLive() > 0) {
             LOGGER.debug("Adding refresh token [{}] to the registry", refreshToken);
