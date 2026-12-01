@@ -29,9 +29,9 @@ async function exchangeToken(token, fromType, toType, subjectExpiresIn, credenti
             break;
         case "id_token":
             assert(payload.data.access_token !== undefined);
-            assert(payload.data.token_type !== undefined);
+            assert(payload.data.token_type === "N_A");
             assert(payload.data.expires_in !== undefined);
-            assert(payload.data.id_token !== undefined);
+            assert(payload.data.id_token === undefined);
             assert(payload.data.issued_token_type === requestedTokenType);
 
             await cas.doGet("https://localhost:8443/cas/oidc/jwks",
@@ -39,7 +39,7 @@ async function exchangeToken(token, fromType, toType, subjectExpiresIn, credenti
                     assert(keys.status === 200);
                     assert(keys.data.keys[0]["kid"] !== undefined);
                     cas.log(`Using key identifier ${keys.data.keys[0]["kid"]}`);
-                    cas.verifyJwtWithJwk(payload.data.id_token, keys.data.keys[0], "RS256").then((verified) => {
+                    cas.verifyJwtWithJwk(payload.data.access_token, keys.data.keys[0], "RS256").then((verified) => {
                         cas.log(verified);
                         assert(verified.payload.sub === "client");
                         assert(verified.payload.aud === "client");
@@ -49,6 +49,7 @@ async function exchangeToken(token, fromType, toType, subjectExpiresIn, credenti
                         assert(verified.payload.iat !== undefined);
                         assert(verified.payload.jti !== undefined);
                         assert(verified.payload.exp !== undefined);
+                        assert(verified.payload.at_hash === undefined);
                         assert(verified.payload.preferred_username === "casuser");
                         assert(verified.payload.name === "CAS");
                         assert(verified.payload.gender === "female");
@@ -98,13 +99,32 @@ async function verifyTokenExchangeRefusals() {
 
     const grantType = encodeURIComponent("urn:ietf:params:oauth:grant-type:token-exchange");
     const subjectTokenType = encodeURIComponent("urn:ietf:params:oauth:token-type:access_token");
-    let params = `grant_type=${grantType}&subject_token=${token}&subject_token_type=${subjectTokenType}`;
+    const params = `grant_type=${grantType}&subject_token=${token}&subject_token_type=${subjectTokenType}`;
     await cas.log("A client may not exchange tokens of another client its policy does not list");
     await verifyRefusedExchange(params, "client:secret", "invalid_request");
 
     await cas.log("A token is only exchanged for the audience of a registered application");
-    params += `&audience=${encodeURIComponent("https://unknown.example.org")}`;
-    await verifyRefusedExchange(params, "client2:secret2", "invalid_target");
+    await verifyRefusedExchange(`${params}&audience=${encodeURIComponent("https://unknown.example.org")}`,
+        "client2:secret2", "invalid_target");
+
+    await cas.log("A token is only exchanged for a resource the token exchange policy allows");
+    await verifyRefusedExchange(`${params}&resource=${encodeURIComponent("https://localhost:9859/anything/other")}`,
+        "client2:secret2", "invalid_target");
+
+    await cas.log("A requested token type CAS does not know is refused");
+    const resource = encodeURIComponent("https://localhost:9859/anything/backend");
+    await verifyRefusedExchange(`${params}&resource=${resource}&requested_token_type=${encodeURIComponent("urn:example:unknown")}`,
+        "client2:secret2", "invalid_request");
+
+    await cas.log("A client may not act with the tokens of another client its policy does not list");
+    const actorToken = await cas.doPost(`https://localhost:8443/cas/oauth2.0/token?${tokenParams}`, "", {
+        "Content-Type": "application/json",
+        "Authorization": `Basic ${btoa("client:secret")}`
+    }, (res) => res.data.access_token, (error) => {
+        throw `Operation failed: ${error}`;
+    });
+    await verifyRefusedExchange(`${params}&resource=${resource}&actor_token=${actorToken}&actor_token_type=${subjectTokenType}`,
+        "client2:secret2", "invalid_request");
 }
 
 async function verifyTokenExchangeTypes() {
@@ -123,6 +143,25 @@ async function verifyTokenExchangeTypes() {
         await exchangeToken(res.data.access_token, "access_token", "access_token", res.data.expires_in);
         const exchanged = await exchangeToken(res.data.access_token, "access_token", "jwt", res.data.expires_in);
         await exchangeToken(res.data.access_token, "access_token", "id_token", res.data.expires_in);
+
+        await cas.log("A token exchanged for several target services is issued for all of them");
+        let targetParams = `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:token-exchange")}`;
+        targetParams += `&subject_token=${encodeURIComponent(res.data.access_token)}`;
+        targetParams += `&subject_token_type=${encodeURIComponent("urn:ietf:params:oauth:token-type:access_token")}`;
+        targetParams += `&requested_token_type=${encodeURIComponent("urn:ietf:params:oauth:token-type:jwt")}`;
+        targetParams += `&resource=${encodeURIComponent("https://localhost:9859/anything/backend")}`;
+        targetParams += "&audience=client2";
+        await cas.doPost(`https://localhost:8443/cas/oidc/token?${targetParams}`, "", {
+            "Content-Type": "application/json",
+            "Authorization": `Basic ${btoa("client:secret")}`
+        }, async (payload) => {
+            const decoded = await cas.decodeJwt(payload.data.access_token);
+            assert(Array.isArray(decoded.aud));
+            assert(decoded.aud.includes("client2"));
+            assert(decoded.aud.includes("https://localhost:9859/anything/backend"));
+        }, (error) => {
+            throw `Token exchange for several targets failed: ${error}`;
+        });
 
         await cas.log("Exchanging the JWT access token signed with the keys of its application, also by another application");
         await exchangeToken(exchanged.access_token, "jwt", "jwt", exchanged.expires_in);
@@ -216,22 +255,36 @@ async function verifyTokenExchangeNativeSso() {
         params += `&actor_token=${tokens.device_secret}`;
         params += `&actor_token_type=${encodeURIComponent(actorTokenType)}`;
 
-        await cas.doPost(`${baseTokenUrl}?${params}`, "", {
+        const exchanged = await cas.doPost(`${baseTokenUrl}?${params}`, "", {
             "Content-Type": "application/json",
             "Authorization": `Basic ${btoa("client2:secret2")}`
         }, (res) => {
             assert(res.data.access_token !== undefined);
-            assert(res.data.id_token === undefined);
+            assert(res.data.refresh_token !== undefined);
+            assert(res.data.id_token !== undefined);
             assert(res.data.expires_in !== undefined);
             assert(res.data.token_type === "Bearer");
             assert(res.data.issued_token_type === "urn:ietf:params:oauth:token-type:access_token");
 
             return {
                 id_token: res.data.id_token,
-                access_token: res.data.access_token
+                refresh_token: res.data.refresh_token
             };
         }, (error) => {
             throw `Operation failed to obtain access token: ${error}`;
+        });
+
+        await cas.log("Native SSO returns an ID token for the second app, and a refresh token in the same session");
+        decoded = await cas.decodeJwt(exchanged.id_token);
+        assert(decoded.aud === "client2");
+        assert(decoded.act === undefined);
+        await cas.doPost(`${baseTokenUrl}?grant_type=refresh_token&refresh_token=${exchanged.refresh_token}`, "", {
+            "Content-Type": "application/json",
+            "Authorization": `Basic ${btoa("client2:secret2")}`
+        }, (res) => {
+            assert(res.data.access_token !== undefined);
+        }, (error) => {
+            throw `Refresh token issued by native SSO must be usable: ${error}`;
         });
 
         await cas.log("Exchanging ID token for ID token...");
@@ -251,13 +304,12 @@ async function verifyTokenExchangeNativeSso() {
         }, (res) => {
             assert(res.data.access_token !== undefined);
             assert(res.data.expires_in !== undefined);
-            assert(res.data.token_type === "Bearer");
-            assert(res.data.id_token !== undefined);
+            assert(res.data.token_type === "N_A");
+            assert(res.data.id_token === undefined);
             assert(res.data.issued_token_type === "urn:ietf:params:oauth:token-type:id_token");
 
             return {
-                id_token: res.data.id_token,
-                access_token: res.data.access_token
+                id_token: res.data.access_token
             };
         }, (error) => {
             throw `Operation failed to obtain access token: ${error}`;

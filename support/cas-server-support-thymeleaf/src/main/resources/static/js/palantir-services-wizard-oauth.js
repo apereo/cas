@@ -164,7 +164,7 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         paramName: "tokenExchangePolicy.allowedAudience",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the audience allowed for token exchange, separated by comma."
+        title: "Define the audiences allowed for token exchange, as regular expressions separated by comma, each matching a whole audience while ignoring case. Every requested audience must be allowed."
     }).data("renderer", function (value) {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
     });
@@ -172,12 +172,25 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
     createInputField({
         cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
         paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
-        labelTitle: "Allowed Client IDs (separated by comma)",
-        name: "registeredServiceOAuthTokenExchangePolicyAllowedClientIds",
-        paramName: "tokenExchangePolicy.allowedClientIds",
+        labelTitle: "Allowed Subject Client IDs (separated by comma)",
+        name: "registeredServiceOAuthTokenExchangePolicyAllowedSubjectClientIds",
+        paramName: "tokenExchangePolicy.allowedSubjectClientIds",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the client ids, as regular expressions separated by comma, whose tokens this application may exchange. An application always exchanges its own tokens."
+        title: "Define the client ids, as regular expressions separated by comma, each matching a whole client id case-sensitively, whose tokens this application may exchange. An application always exchanges its own tokens."
+    }).data("renderer", function (value) {
+        return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
+    });
+
+    createInputField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        labelTitle: "Allowed Actor Client IDs (separated by comma)",
+        name: "registeredServiceOAuthTokenExchangePolicyAllowedActorClientIds",
+        paramName: "tokenExchangePolicy.allowedActorClientIds",
+        required: false,
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        title: "Define the client ids, as regular expressions separated by comma, each matching a whole client id case-sensitively, whose tokens this application may present as the actor token. An application always acts with its own tokens."
     }).data("renderer", function (value) {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
     });
@@ -190,7 +203,7 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         paramName: "tokenExchangePolicy.allowedTokenTypes",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the token types allowed for token exchange, separated by comma."
+        title: "Define the token types allowed for token exchange, as regular expressions separated by comma, each matching a whole token type while ignoring case."
     }).data("renderer", function (value) {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
     });
@@ -203,7 +216,7 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         paramName: "tokenExchangePolicy.allowedActorTokenTypes",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the actor token types allowed for token exchange, separated by comma."
+        title: "Define the actor token types allowed for token exchange, as regular expressions separated by comma, each matching a whole token type while ignoring case."
     }).data("renderer", function (value) {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
     });

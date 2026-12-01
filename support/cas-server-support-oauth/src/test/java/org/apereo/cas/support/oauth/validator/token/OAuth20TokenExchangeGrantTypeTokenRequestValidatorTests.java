@@ -12,6 +12,7 @@ import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
 import org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
+import org.apereo.cas.ticket.InvalidTicketException;
 import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
 import org.apereo.cas.util.EncodingUtils;
 import org.apereo.cas.util.RandomUtils;
@@ -22,6 +23,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import lombok.val;
+import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -141,7 +143,7 @@ class OAuth20TokenExchangeGrantTypeTokenRequestValidatorTests extends AbstractOA
             .setAllowedTokenTypes(Set.of(OAuth20TokenExchangeTypes.JWT.getType())));
         requestingService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
             .setAllowedTokenTypes(Set.of(OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType()))
-            .setAllowedClientIds(Set.of(subjectService.getClientId())));
+            .setAllowedSubjectClientIds(Set.of(subjectService.getClientId())));
         servicesManager.save(subjectService);
         servicesManager.save(requestingService);
         val subjectToken = getAccessToken(subjectService.getServiceId(), subjectService.getClientId());
@@ -155,7 +157,39 @@ class OAuth20TokenExchangeGrantTypeTokenRequestValidatorTests extends AbstractOA
         assertTrue(validator.validate(request, response));
 
         request.setParameter(OAuth20Constants.CLIENT_ID, subjectService.getClientId());
-        assertFalse(validator.validate(request, response));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+    }
+
+    @Test
+    void verifyPolicyRefusalsAndRequestedTokenTypes() throws Throwable {
+        val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+            .setAllowedResources(Set.of("https://api\\.example\\.org/.+"))
+            .setAllowedTokenTypes(Set.of(OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())));
+        servicesManager.save(service);
+        val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+        ticketRegistry.addTicket(subjectToken);
+
+        authenticateClient(service.getClientId());
+        request.addParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        request.addParameter(OAuth20Constants.RESOURCE, "https://api.example.org/backend");
+        assertTrue(validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.RESOURCE, "https://other.example.org/backend");
+        assertThrows(OAuth20InvalidTargetException.class, () -> validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.RESOURCE, "https://api.example.org/backend");
+        request.setParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.JWT.getType());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, "urn:example:unknown");
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+        request.setParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.DEVICE_SECRET.getType());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
     }
 
     @Test
@@ -175,14 +209,62 @@ class OAuth20TokenExchangeGrantTypeTokenRequestValidatorTests extends AbstractOA
         assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
 
         requestingService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
-            .setAllowedClientIds(Set.of("other-client")));
+            .setAllowedSubjectClientIds(Set.of("other-client")));
         servicesManager.save(requestingService);
         assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
 
         requestingService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
-            .setAllowedClientIds(Set.of(subjectService.getClientId())));
+            .setAllowedSubjectClientIds(Set.of(subjectService.getClientId())));
         servicesManager.save(requestingService);
         assertTrue(validator.validate(request, response));
+    }
+
+    @Test
+    void verifyActorTokensOfAnotherClientNeedPolicy() throws Throwable {
+        val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        val actorService = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+        ticketRegistry.addTicket(subjectToken);
+        val actorToken = getAccessToken(actorService.getServiceId(), actorService.getClientId());
+        ticketRegistry.addTicket(actorToken);
+        val ownActorToken = getAccessToken(service.getServiceId(), service.getClientId());
+        ticketRegistry.addTicket(ownActorToken);
+
+        authenticateClient(service.getClientId());
+        request.addParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        request.addParameter(OAuth20Constants.ACTOR_TOKEN, ownActorToken.getId());
+        request.addParameter(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+        assertTrue(validator.validate(request, response));
+        val resolution = OAuth20TokenExchangeResolution.of(request);
+        for (val resolved : List.of(Pair.of(OAuth20TokenExchangeResolution.ACCESS_TOKEN, subjectToken.getId()),
+            Pair.of(OAuth20TokenExchangeResolution.ACCESS_TOKEN, ownActorToken.getId()),
+            Pair.of(OAuth20TokenExchangeResolution.REGISTERED_SERVICE, service.getClientId()))) {
+            assertNotNull(resolution.resolve(resolved.getKey(), resolved.getValue(), () -> {
+                throw new IllegalStateException("Not resolved by the validator: " + resolved);
+            }));
+        }
+
+        request.setParameter(OAuth20Constants.ACTOR_TOKEN, actorToken.getId());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+            .setAllowedSubjectClientIds(Set.of(actorService.getClientId()))
+            .setAllowedActorClientIds(Set.of("other-client")));
+        servicesManager.save(service);
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+            .setAllowedActorClientIds(Set.of(actorService.getClientId())));
+        servicesManager.save(service);
+        assertTrue(validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.ACTOR_TOKEN, UUID.randomUUID().toString());
+        assertThrows(InvalidTicketException.class, () -> validator.validate(request, response));
     }
 
     @Test

@@ -421,7 +421,22 @@ class OAuth20AccessTokenEndpointControllerTests {
                 .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
 
             requestingService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
-                .setAllowedClientIds(Set.of(subjectService.getClientId())));
+                .setAllowedSubjectClientIds(Set.of(subjectService.getClientId())));
+            servicesManager.save(requestingService);
+            mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                    .param(OAuth20Constants.CLIENT_ID, requestingService.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, requestingService.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN, subjectJwt)
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.JWT.getType())
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN, actorJwt)
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.JWT.getType())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+
+            requestingService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+                .setAllowedSubjectClientIds(Set.of(subjectService.getClientId()))
+                .setAllowedActorClientIds(Set.of(subjectService.getClientId())));
             servicesManager.save(requestingService);
 
             for (val subjectTokenType : List.of(OAuth20TokenExchangeTypes.JWT, OAuth20TokenExchangeTypes.ACCESS_TOKEN)) {
@@ -503,7 +518,79 @@ class OAuth20AccessTokenEndpointControllerTests {
                     .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
                     .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType()))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST))
                 .andExpect(jsonPath("$.access_token").doesNotExist());
+        }
+
+        @Test
+        void verifyTokenExchangeErrorCodes() throws Throwable {
+            val service = getRegisteredService(UUID.randomUUID().toString(), OAuth20GrantTypes.TOKEN_EXCHANGE);
+            service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+                .setAllowedResources(Set.of("https://api\\.example\\.org/.+"))
+                .setAllowedTokenTypes(Set.of(OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())));
+            servicesManager.save(service);
+            val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.RESOURCE, "https://other.example.org/backend"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_TARGET));
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.RESOURCE, "https://api.example.org/backend")
+                    .queryParam(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.JWT.getType()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.RESOURCE, "https://api.example.org/backend")
+                    .queryParam(OAuth20Constants.REQUESTED_TOKEN_TYPE, "urn:example:unknown"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.RESOURCE, "https://api.example.org/backend")
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN, UUID.randomUUID().toString())
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.RESOURCE, "https://api.example.org/backend"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token").exists());
+        }
+
+        @Test
+        void verifyExchangeIsIssuedForEveryTarget() throws Throwable {
+            val service = getRegisteredService(UUID.randomUUID().toString(), OAuth20GrantTypes.TOKEN_EXCHANGE);
+            servicesManager.save(service);
+            val otherService = getRegisteredService(UUID.randomUUID().toString(), OAuth20GrantTypes.CLIENT_CREDENTIALS);
+            servicesManager.save(otherService);
+            val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+
+            val result = mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.AUDIENCE, service.getClientId(), otherService.getClientId())
+                    .queryParam(OAuth20Constants.RESOURCE, "https://api.example.org/one", "https://api.example.org/two")
+                    .queryParam(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.JWT.getType()))
+                .andExpect(status().isOk())
+                .andReturn();
+            val claims = accessTokenJwtBuilder.unpack(Optional.of(service),
+                JsonPath.read(result.getResponse().getContentAsString(), "$.access_token").toString());
+            assertNotNull(claims);
+            assertEquals(Set.of(service.getClientId(), otherService.getClientId(), "https://api.example.org/one", "https://api.example.org/two"),
+                Set.copyOf(claims.getAudience()));
+
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.RESOURCE, "https://api.example.org/one#fragment"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_TARGET));
+
+            service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+                .setAllowedResources(Set.of("https://api\\.example\\.org/one")));
+            servicesManager.save(service);
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.RESOURCE, "https://api.example.org/one", "https://api.example.org/two"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_TARGET));
         }
 
         @Test
@@ -521,7 +608,7 @@ class OAuth20AccessTokenEndpointControllerTests {
                 .andExpect(jsonPath("$.token_type").value(OAuth20Constants.TOKEN_TYPE_DPOP))
                 .andReturn();
             val exchangedTokenId = JsonPath.read(result.getResponse().getContentAsString(), "$.access_token").toString();
-            val exchangedToken = ticketRegistry.getTicket(exchangedTokenId, OAuth20AccessToken.class);
+            val exchangedToken = OAuth20Utils.resolveAccessToken(ticketRegistry, accessTokenJwtBuilder, exchangedTokenId);
             assertNotNull(exchangedToken.getAuthentication().getAttributes().get(OAuth20Constants.DPOP_CONFIRMATION));
 
             mvc.perform(exchangeWithProof(service, exchangedTokenId, null))
@@ -538,15 +625,24 @@ class OAuth20AccessTokenEndpointControllerTests {
         }
 
         @Test
-        void verifyCertificateBoundSubjectTokenNeedsCertificate() throws Throwable {
+        void verifyCertificateBoundTokensNeedCertificate() throws Throwable {
             val service = getRegisteredService(UUID.randomUUID().toString(), OAuth20GrantTypes.TOKEN_EXCHANGE);
             servicesManager.save(service);
-            val subjectToken = getAccessToken(getAuthenticationWithAttribute(OAuth20Constants.X509_CERTIFICATE_DIGEST,
+            val boundToken = getAccessToken(getAuthenticationWithAttribute(OAuth20Constants.X509_CERTIFICATE_DIGEST,
                 UUID.randomUUID().toString()), service.getServiceId(), service.getClientId());
-            ticketRegistry.addTicket(subjectToken);
-            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null))
+            ticketRegistry.addTicket(boundToken);
+            mvc.perform(exchangeWithProof(service, boundToken.getId(), null))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+
+            val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+            mvc.perform(exchangeWithProof(service, subjectToken.getId(), null)
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN, boundToken.getId())
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST))
+                .andExpect(jsonPath("$.access_token").doesNotExist());
         }
 
         private static Authentication getAuthenticationWithAttribute(final String name, final Object value) {

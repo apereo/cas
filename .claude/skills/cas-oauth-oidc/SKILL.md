@@ -55,21 +55,78 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   Service JWT keys may be symmetric secrets the client holds, so claims verified with them prove nothing.
 - An ID token is a subject only for native SSO and only with the device-secret actor
   (`OidcTokenExchangeGrantTypeTokenRequestValidator.ensureDeviceSecretActorToken`, called by the validator and the OIDC
-  extractor; `invalid_request`). `BaseTokenSigningAndEncryptionService.decode` checks no `exp` or `aud`.
+  extractor; `invalid_request`). `BaseTokenSigningAndEncryptionService.decode` checks no `exp` or `aud`. The OIDC
+  extractor builds the ID token's user with `buildIdTokenUserProfile`: the subject and the claims other than protocol ones
+  (`aud`, `exp`, `sid`, `sid_ref`, `ds_hash`...), never the client profile of the request.
 - The exchanged token carries the subject's ticket-granting ticket (`TokenExchangeRequest.ticketGrantingTicket`; native
   SSO: the session of `sid_ref`) and `OAuth20DefaultTokenGenerator.limitExpirationToSubjectToken` caps its lifetime at
   the subject's; keep both when changing the exchange path.
 - Who may exchange whose tokens is the requester's policy: a client always exchanges its own tokens, others' only when
-  `allowedClientIds` lists their client ids (full, case-sensitive match; `verifySubjectClient`, `invalid_request`).
+  `allowedSubjectClientIds` lists their client ids (full, case-sensitive match; `verifySubjectClient`, `invalid_request`).
+  Actors follow the same rule with `allowedActorClientIds`: the validator resolves the actor (`extractActorClientId`;
+  OIDC: an ID token verified with its client's keys; the native SSO device secret names no client) and refuses another
+  client's actor in `verifyActorClient`. Keep the two lists named alike.
   Without `allowedAudience`, an `audience` must be a registered client id (`isRegisteredAudience`; OIDC adds its issuer,
   which native SSO sends), else `invalid_target`. Native SSO is cross-client, so the second app's policy lists the first.
-  The policy field is also a Palantir wizard field (`palantir-services-wizard-oauth.js`, suggestions, and the
+  Both policy fields are also Palantir wizard fields (`palantir-services-wizard-oauth.js`, suggestions, and the
   `palantir-services-editor` round trip).
 - A refused actor refuses the exchange (never issue without it), and `OAuth20DefaultTokenGenerator.determineActor` keeps
   the subject token's `act`, nesting it under a new actor (RFC 8693 section 4.1).
-- The exchanged token goes through `bindProofOfPossession` like other grants, and the validator's
-  `verifySubjectTokenBinding` makes a DPoP-bound subject need a proof with its key (`invalid_dpop_proof`) and a
-  certificate-bound one the client's certificate digest on the profile (`invalid_request`).
+- The exchanged token goes through `bindProofOfPossession` like other grants, and the validator's `verifyTokenBinding`
+  makes a DPoP-bound subject or actor token need a proof with its key (`invalid_dpop_proof`) and a certificate-bound one
+  the client's certificate digest on the profile (`invalid_request`).
+- Native SSO (Native SSO for Mobile Apps draft 07, section 4): the OIDC extractor's `extractRequest` drops an
+  `audience` that is the issuer and asks for a refresh token when the application generates them (the generator issues
+  it with the exchanged scopes, in the subject's session); the response adds `id_token` with `openid`
+  (`OAuth20AccessTokenResponseResult.subjectTokenType`). The device secret is a proof, not an actor:
+  `verifyDeviceSecret` checks `isActorTokenTypeAllowed`, the `ds_hash` (`MessageDigest.isEqual`) and the session, and
+  the exchange has no `act`. The OIDC validator's `ensureConsentIsNotRequired` answers `interaction_required`
+  (`OAuth20InteractionRequiredException`, mapped by the token endpoint) unless the approval prompt is bypassed.
+- Token exchange resolves each token, application, ID token and native SSO session once per request through
+  `OAuth20TokenExchangeResolution` (oauth-core-api): the validator `begin`s it, the extractor reads through it and `end`s
+  it in a `finally`, keyed by what the request presented (`accessToken`, `registeredService`, `resolve(kind, key, ...)`;
+  OIDC: `OidcTokenExchangeGrantTypeTokenRequestValidator.verifyIdToken`, `locateTicketGrantingTicket(request, claims)`).
+  New lookups on the exchange path go through it, not straight to the registry or the services manager.
+- A token exchanged by another client than the subject's is issued for the requester's service
+  (`AuthenticationBuilder.buildService`), as other grants do; only a same-client exchange keeps the subject's service.
+- An exchanged access token is built by `OAuth20DefaultTokenGenerator.exchangeTokenForAccessToken`, not
+  `createAccessToken`: it records `TOKEN_EXCHANGE` and response type `NONE`, keeps only how the user signed in
+  (`keepUserAuthentication`: date, `authenticationMethod`, handlers, `credentialType`, the MFA context attributes; from
+  the session, else the subject token) and runs the customizers through `customizeAccessToken`. Never copy the subject's
+  authentication attributes wholesale: scope, DPoP/`cnf`, `act` and claims belong to the subject's request.
+- An access token created for response type `id_token` (implicit `id_token`, the ID-token token exchange) only carries
+  what the ID token is built from: the generator never stores it (`isAccessTokenStored`), and
+  `OAuth20DefaultAccessTokenFactory` neither tracks it under the session nor applies `maxActiveTokens` to it. It keeps
+  its session reference: the ID token's `jti`, `sid` and `auth_time` come from the session.
+- Revoke OAuth tokens with `OAuth20Utils.revokeToken(registry, id)`, never a bare `deleteTicket`: it takes a refresh
+  token's access tokens and, recursively, the tokens exchanged from a token, which the generator records under the
+  subject (`getExchangedTokensTicketId`, `EXCHANGED_TOKENS`, a transient ticket expiring with the latest recorded token).
+  The revocation endpoint, code replay and the token management endpoint use it. Such index records are created
+  without a service: a transient ticket is a `ServiceAwareTicket`, and `ticketRegistry.countTicketsFor(service)` (the
+  `maxActiveTokens` check) would count one that names the application.
+- Token exchange policy patterns match the whole value: resources and client-id lists case-sensitively
+  (`RegisteredServiceOAuthResourceMatcher`), `allowedAudience`, the token-type lists and `requiredActorTokenAttributes`
+  ignoring case (the policy's `matches`); never `RegexUtils.find`. Every requested audience must match.
+- Targets (RFC 8693 section 2.1): read every repeated `resource` and `audience` with `resolveRequestedResources` and
+  `resolveRequestedAudience`; `resolveRequestParameters` reads only the first value of a parameter (split on spaces).
+  The extractor puts audiences then resources in `AccessTokenRequestContext.tokenExchangeTargets` (the first resource
+  stays the token's service), and the generator makes them the exchanged token's audience, which the JWT and
+  introspection take through `OAuth20Utils.determineAudience`.
+- A requested ID token is the issued token (RFC 8693 section 2.2.1): the OIDC response generator's
+  `buildIdTokenResponseModelForTokenExchange` puts it in `access_token` with `TOKEN_TYPE_NOT_APPLICABLE` (`N_A`) and its
+  own `expires_in`, no `id_token` member, and generates it with response type `id_token`, so it has no `at_hash` over
+  the transient access token, which is never stored. The validator's `isIssuableTokenType` admits access tokens and
+  JWTs, and OIDC adds ID tokens for OIDC applications; `OidcIdTokenGeneratorService.limitExpirationToAccessToken` caps
+  an exchanged ID token at the exchanged (so the subject) token's expiry.
+- Token exchange errors follow RFC 8693 section 2.2.2: the validator throws (generic catch, `invalid_request`) for an
+  invalid request or subject token and `OAuth20InvalidTargetException` when the policy's `isTargetAllowed` refuses;
+  extraction-phase refusals of the actor throw `OAuth20InvalidRequestException` (mapped to `invalid_request` by
+  `ACCESS_TOKEN_RESPONSE_EXCEPTIONS`; a plain `IllegalArgumentException` there is `invalid_grant`). The native SSO
+  device-secret path keeps `invalid_grant` for an ended session, as the draft asks. A disallowed grant type is still
+  `invalid_grant`, as for every grant.
+- An access token issued with a DPoP proof is always returned as a JWT (the encodable cipher's
+  `shouldEncodeAsJwt`), whatever the service says; tests read an access token from a response with
+  `OAuth20Utils.resolveAccessToken(ticketRegistry, accessTokenJwtBuilder, value)`, never `ticketRegistry.getTicket(value)`.
 - Tests encode a mock access token as a JWT with `OAuth20JwtAccessTokenEncoder.toEncodableCipher(context, service, token,
   token.getService(), true)` after `servicesManager.save(service)`, which assigns the id the JWT header names. Scenarios:
   `oauth2-token-exchange`, `oidc-token-exchange` (JWT subjects, another client, native SSO refusals).

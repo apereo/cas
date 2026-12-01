@@ -32,7 +32,7 @@ async function exchangeToken(token, fromType, toType, subjectExpiresIn) {
             assert(decoded.aud === "https://localhost:9859/anything/backend");
             assert(decoded.iat !== undefined);
             assert(decoded.jti !== undefined);
-            assert(decoded.grant_type === "client_credentials");
+            assert(decoded.grant_type === grantType);
             assert(decoded.client_id === "client");
         }
         return res.data;

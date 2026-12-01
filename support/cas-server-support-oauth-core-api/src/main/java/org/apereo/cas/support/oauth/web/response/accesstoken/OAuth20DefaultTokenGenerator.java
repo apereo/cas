@@ -3,6 +3,9 @@ package org.apereo.cas.support.oauth.web.response.accesstoken;
 import module java.base;
 import org.apereo.cas.authentication.Authentication;
 import org.apereo.cas.authentication.AuthenticationBuilder;
+import org.apereo.cas.authentication.AuthenticationHandler;
+import org.apereo.cas.authentication.AuthenticationManager;
+import org.apereo.cas.authentication.Credential;
 import org.apereo.cas.authentication.DefaultAuthenticationBuilder;
 import org.apereo.cas.authentication.credential.BasicIdentifiableCredential;
 import org.apereo.cas.authentication.principal.NullPrincipal;
@@ -13,6 +16,7 @@ import org.apereo.cas.configuration.support.Beans;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
+import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.profile.OAuth20ProfileScopeToAttributesFilter;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
@@ -22,6 +26,7 @@ import org.apereo.cas.support.oauth.validator.token.device.ThrottledOAuth20Devic
 import org.apereo.cas.support.oauth.validator.token.device.UnapprovedOAuth20DeviceUserCodeException;
 import org.apereo.cas.support.oauth.web.response.accesstoken.ext.AccessTokenRequestContext;
 import org.apereo.cas.ticket.AuthenticationAwareTicket;
+import org.apereo.cas.ticket.ExpirationPolicy;
 import org.apereo.cas.ticket.InvalidTicketException;
 import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.Ticket;
@@ -35,6 +40,7 @@ import org.apereo.cas.ticket.device.OAuth20DeviceToken;
 import org.apereo.cas.ticket.device.OAuth20DeviceTokenFactory;
 import org.apereo.cas.ticket.device.OAuth20DeviceUserCode;
 import org.apereo.cas.ticket.device.OAuth20DeviceUserCodeFactory;
+import org.apereo.cas.ticket.expiration.FixedInstantExpirationPolicy;
 import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
 import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshTokenFactory;
 import org.apereo.cas.ticket.registry.TicketRegistry;
@@ -259,26 +265,94 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
         }
     }
 
+    /*
+     * Revoking a subject token revokes the tokens exchanged from it (OAuth20Utils.revokeToken). They are recorded under the
+     * subject token, so that they are found without searching the registry, in a record that lasts as long as the
+     * latest of them, which is no longer than the subject token. The record names no service, so it is never counted
+     * among the tickets of an application, as the maximum number of active access tokens counts them. A subject that is
+     * not an access token kept by CAS, as the ID token of native SSO, records nothing.
+     */
+    private void recordTokensExchangedFromSubject(final AccessTokenRequestContext tokenRequestContext,
+                                                  final OAuth20AccessToken subjectToken,
+                                                  @Nullable final Ticket accessToken,
+                                                  @Nullable final Ticket refreshToken)
+            throws Throwable {
+        val subjectTokenType = tokenRequestContext.getSubjectTokenType();
+        val exchangedTokens = Stream.of(accessToken, refreshToken).filter(Objects::nonNull).toList();
+        if ((subjectTokenType != OAuth20TokenExchangeTypes.ACCESS_TOKEN && subjectTokenType != OAuth20TokenExchangeTypes.JWT)
+            || exchangedTokens.isEmpty()) {
+            return;
+        }
+        val recordId = OAuth20Utils.getExchangedTokensTicketId(subjectToken.getId());
+        val recorded = new ArrayList<String>();
+        val expirationTimes = new ArrayList<ZonedDateTime>();
+        val existingRecord = ticketRegistry.getTicket(recordId) instanceof final TransientSessionTicket ticket ? ticket : null;
+        if (existingRecord != null) {
+            Objects.requireNonNullElseGet(existingRecord.getProperty(OAuth20Utils.EXCHANGED_TOKENS, List.class), List::of)
+                .forEach(token -> recorded.add(token.toString()));
+            FunctionUtils.doIfNotNull(existingRecord.getExpirationPolicy().toMaximumExpirationTime(existingRecord), expirationTimes::add);
+        }
+        exchangedTokens.forEach(token -> {
+            recorded.add(token.getId());
+            FunctionUtils.doIfNotNull(token.getExpirationPolicy().toMaximumExpirationTime(token), expirationTimes::add);
+        });
+        val expirationPolicy = expirationTimes
+            .stream()
+            .max(Comparator.naturalOrder())
+            .map(time -> new FixedInstantExpirationPolicy(time.toInstant()))
+            .orElse(null);
+        if (existingRecord != null) {
+            existingRecord.putProperty(OAuth20Utils.EXCHANGED_TOKENS, recorded);
+            FunctionUtils.doIfNotNull(expirationPolicy, existingRecord::setExpirationPolicy);
+            ticketRegistry.updateTicket(existingRecord);
+        } else {
+            val properties = new HashMap<String, Serializable>();
+            properties.put(OAuth20Utils.EXCHANGED_TOKENS, recorded);
+            FunctionUtils.doIfNotNull(expirationPolicy, policy -> properties.put(ExpirationPolicy.class.getName(), policy));
+            val factory = (TransientSessionTicketFactory) ticketFactory.get(TransientSessionTicket.class);
+            ticketRegistry.addTicket(factory.create(recordId, properties));
+        }
+        LOGGER.debug("Recorded the tokens [{}] as exchanged from [{}]", recorded, subjectToken.getId());
+    }
+
     protected Authentication finalizeAuthentication(final AccessTokenRequestContext tokenRequestContext,
                                                     final AuthenticationBuilder authenticationBuilder) {
         return authenticationBuilder.build();
     }
 
+    /**
+     * Generate the tokens of a token exchange. An access token, as an identifier or as a JWT, is stored; a refresh token is
+     * issued with it only when the request asks for one, as native SSO does for applications given refresh tokens, with
+     * the scopes of the exchanged token and in the single sign-on session of the subject token, so that it ends with that
+     * session. An ID token is built from an access token of the response type {@code id_token}, which is not issued, so it
+     * is neither stored nor counted among the active tokens of the session.
+     *
+     * @param tokenRequestContext the token request context
+     * @return the tokens
+     * @throws Throwable the throwable
+     */
     protected AccessAndRefreshTokens generateAccessTokenForTokenExchange(final AccessTokenRequestContext tokenRequestContext) throws Throwable {
         val targetService = Objects.requireNonNullElseGet(tokenRequestContext.getTokenExchangeResource(), tokenRequestContext::getService);
         return switch (tokenRequestContext.getRequestedTokenType()) {
             case ACCESS_TOKEN, JWT -> {
                 val subjectToken = (OAuth20AccessToken) tokenRequestContext.getSubjectToken();
-                val exchangedAccessToken = exchangeTokenForAccessToken(targetService, subjectToken, tokenRequestContext);
+                val exchangedAccessToken = exchangeTokenForAccessToken(targetService, subjectToken,
+                    tokenRequestContext, OAuth20ResponseTypes.NONE);
                 val addedAccessToken = addAccessToken(tokenRequestContext, exchangedAccessToken);
-                if (isAccessTokenStored(tokenRequestContext, exchangedAccessToken)) {
+                val refreshToken = tokenRequestContext.isGenerateRefreshToken()
+                    ? generateRefreshToken(tokenRequestContext.withScopes(new LinkedHashSet<>(exchangedAccessToken.getScopes())), exchangedAccessToken.getId())
+                    : null;
+                if (isAccessTokenStored(tokenRequestContext, exchangedAccessToken) || refreshToken != null) {
                     updateTicketGrantingTicket(tokenRequestContext.getTicketGrantingTicket());
                 }
-                yield new AccessAndRefreshTokens(addedAccessToken, null);
+                recordTokensExchangedFromSubject(tokenRequestContext, subjectToken,
+                    isAccessTokenStored(tokenRequestContext, exchangedAccessToken) ? addedAccessToken : null, refreshToken);
+                yield new AccessAndRefreshTokens(addedAccessToken, refreshToken);
             }
             default -> {
                 val subjectToken = (OAuth20AccessToken) tokenRequestContext.getSubjectToken();
-                val exchangedAccessToken = exchangeTokenForAccessToken(targetService, subjectToken, tokenRequestContext);
+                val exchangedAccessToken = exchangeTokenForAccessToken(targetService, subjectToken,
+                    tokenRequestContext, OAuth20ResponseTypes.ID_TOKEN);
                 yield new AccessAndRefreshTokens(exchangedAccessToken, null);
             }
         };
@@ -305,15 +379,58 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             tokenRequestContext.getClaims(),
             tokenRequestContext.getResponseType(),
             tokenRequestContext.getGrantType());
+        customizeAccessToken(tokenRequestContext, accessToken);
+        return accessToken;
+    }
+
+    /**
+     * Customize an access token with the {@link OAuth20AccessTokenGeneratorCustomizer} beans, in their order.
+     *
+     * @param tokenRequestContext the token request context
+     * @param accessToken         the access token
+     */
+    protected void customizeAccessToken(final AccessTokenRequestContext tokenRequestContext, final OAuth20AccessToken accessToken) {
         val customizers = new ArrayList<>(applicationContext.getBeansOfType(OAuth20AccessTokenGeneratorCustomizer.class).values());
         AnnotationAwareOrderComparator.sortIfNecessary(customizers);
         customizers.forEach(customizer -> customizer.customize(tokenRequestContext, accessToken));
-        return accessToken;
+    }
+
+    /**
+     * Keep how the user signed in on the authentication of an exchanged token: the time and methods of the authentication
+     * and its multifactor context, from which the {@code auth_time}, {@code amr} and {@code acr} of tokens are built. They
+     * are taken from the single sign-on session of the subject token when it has one, which is where the user signed in,
+     * and otherwise from the authentication of the subject token. Nothing else is kept: the scopes, the proof of
+     * possession, the actor and the requested claims of the subject token belong to the request it was issued for.
+     *
+     * @param exchangedAuthentication the authentication of the exchanged token
+     * @param subjectToken            the subject token
+     * @param tokenRequestContext     the token request context
+     */
+    protected void keepUserAuthentication(final AuthenticationBuilder exchangedAuthentication,
+                                          final OAuth20AccessToken subjectToken,
+                                          final AccessTokenRequestContext tokenRequestContext) {
+        val ticketGrantingTicket = tokenRequestContext.getTicketGrantingTicket();
+        val userAuthentication = ticketGrantingTicket instanceof final AuthenticationAwareTicket aat && !ticketGrantingTicket.isExpired()
+            ? aat.getAuthentication()
+            : subjectToken.getAuthentication();
+        if (userAuthentication != null) {
+            exchangedAuthentication.setAuthenticationDate(userAuthentication.getAuthenticationDate());
+            val attributeNames = new LinkedHashSet<>(List.of(AuthenticationManager.AUTHENTICATION_METHOD_ATTRIBUTE,
+                AuthenticationHandler.SUCCESSFUL_AUTHENTICATION_HANDLERS, Credential.CREDENTIAL_TYPE_ATTRIBUTE));
+            attributeNames.addAll(org.springframework.util.StringUtils.commaDelimitedListToSet(
+                casProperties.getAuthn().getMfa().getCore().getAuthenticationContextAttribute()));
+            val attributes = userAuthentication.getAttributes();
+            attributeNames
+                .stream()
+                .filter(attributes::containsKey)
+                .forEach(name -> exchangedAuthentication.addAttribute(name, new ArrayList<>(attributes.get(name))));
+        }
     }
 
     private OAuth20AccessToken exchangeTokenForAccessToken(final Service service,
                                                            final OAuth20AccessToken accessToken,
-                                                           final AccessTokenRequestContext tokenRequestContext)
+                                                           final AccessTokenRequestContext tokenRequestContext,
+                                                           final OAuth20ResponseTypes responseType)
             throws Throwable {
         val scopes = new HashSet<>(tokenRequestContext.getScopes());
         scopes.retainAll(accessToken.getScopes());
@@ -328,7 +445,8 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             tokenRequestContext.getRegisteredService(), scopes, accessToken);
 
         val exchangedAuthentication = DefaultAuthenticationBuilder.newInstance(exchangedPrincipal)
-            .addAttribute(OAuth20Constants.GRANT_TYPE, accessToken.getGrantType().getType());
+            .addAttribute(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        keepUserAuthentication(exchangedAuthentication, accessToken, tokenRequestContext);
         bindProofOfPossession(exchangedAuthentication, tokenRequestContext);
         determineActor(accessToken, tokenRequestContext)
             .ifPresent(actor -> exchangedAuthentication.addAttribute(OAuth20Constants.CLAIM_ACT, actor));
@@ -343,13 +461,13 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             accessToken,
             tokenRequestContext.getRegisteredService().getClientId(),
             accessToken.getClaims(),
-            accessToken.getResponseType(),
-            accessToken.getGrantType());
+            responseType,
+            OAuth20GrantTypes.TOKEN_EXCHANGE);
         limitExpirationToSubjectToken(exchangedToken, accessToken);
-        Optional.ofNullable(tokenRequestContext.getTokenExchangeAudience())
-            .filter(StringUtils::isNotBlank)
-            .or(() -> Optional.ofNullable(tokenRequestContext.getTokenExchangeResource()).map(Service::getId))
-            .ifPresent(audience -> exchangedToken.setAudience(List.of(audience)));
+        if (!tokenRequestContext.getTokenExchangeTargets().isEmpty()) {
+            exchangedToken.setAudience(tokenRequestContext.getTokenExchangeTargets());
+        }
+        customizeAccessToken(tokenRequestContext, exchangedToken);
         return exchangedToken;
     }
 

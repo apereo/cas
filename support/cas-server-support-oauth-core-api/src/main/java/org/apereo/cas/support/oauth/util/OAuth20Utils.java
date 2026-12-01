@@ -81,6 +81,11 @@ public class OAuth20Utils {
      */
     public static final String REDEEMED_CODE_TOKENS = "oauthTokensIssuedFromCode";
 
+    /**
+     * Property of the token exchange record that lists the tokens exchanged from a subject token.
+     */
+    public static final String EXCHANGED_TOKENS = "oauthTokensExchangedFromSubject";
+
     private static final String X509_CERTIFICATE_REQUEST_ATTRIBUTE = "jakarta.servlet.request.X509Certificate";
 
     private static final String BASIC_AUTHORIZATION_PREFIX = "Basic ";
@@ -462,17 +467,62 @@ public class OAuth20Utils {
         }
         val tokens = Objects.requireNonNullElseGet(redeemedCode.getProperty(REDEEMED_CODE_TOKENS, List.class), List::of);
         var revoked = 0L;
+        val visited = new HashSet<String>();
         for (val token : tokens) {
-            val tokenId = token.toString();
-            if (ticketRegistry.getTicket(tokenId) instanceof final OAuth20RefreshToken refreshToken) {
-                for (val accessTokenId : refreshToken.getAccessTokens()) {
-                    revoked += ticketRegistry.deleteTicket(accessTokenId);
-                }
-            }
-            revoked += ticketRegistry.deleteTicket(tokenId);
+            revoked += revokeToken(ticketRegistry, token.toString(), visited);
         }
         ticketRegistry.deleteTicket(recordId);
         LOGGER.warn("Authorization code [{}] was presented again after it was redeemed; revoked [{}] token(s) issued from it", code, revoked);
+        return revoked;
+    }
+
+    /**
+     * The id of the ticket that records the tokens exchanged from a subject token (RFC 8693), so that revoking the subject
+     * token revokes them as well without searching the registry for them.
+     *
+     * @param subjectTokenId the subject token id
+     * @return the record ticket id
+     */
+    public static String getExchangedTokensTicketId(final String subjectTokenId) {
+        return TransientSessionTicketFactory.normalizeTicketId(DigestUtils.sha256(EXCHANGED_TOKENS + ':' + subjectTokenId));
+    }
+
+    /**
+     * Revoke a token: a refresh token together with the access tokens issued from it, and any token together with the
+     * tokens exchanged from it (RFC 8693), and those exchanged from them in turn. A token exchanged from a revoked token
+     * acts on the same grant, so it does not outlive it.
+     *
+     * @param ticketRegistry the ticket registry
+     * @param tokenId        the token id
+     * @return the number of tickets deleted
+     * @throws Exception the exception
+     */
+    public static long revokeToken(final TicketRegistry ticketRegistry, final String tokenId) throws Exception {
+        return revokeToken(ticketRegistry, tokenId, new HashSet<>());
+    }
+
+    private static long revokeToken(final TicketRegistry ticketRegistry, final String tokenId,
+                                    final Set<String> visited)
+            throws Exception {
+        if (StringUtils.isBlank(tokenId) || !visited.add(tokenId)) {
+            return 0L;
+        }
+        var revoked = 0L;
+        if (ticketRegistry.getTicket(tokenId) instanceof final OAuth20RefreshToken refreshToken) {
+            for (val accessTokenId : List.copyOf(refreshToken.getAccessTokens())) {
+                revoked += revokeToken(ticketRegistry, accessTokenId, visited);
+            }
+        }
+        revoked += ticketRegistry.deleteTicket(tokenId);
+        val recordId = getExchangedTokensTicketId(tokenId);
+        if (ticketRegistry.getTicket(recordId) instanceof final TransientSessionTicket exchangeRecord) {
+            val exchangedTokens = Objects.requireNonNullElseGet(exchangeRecord.getProperty(EXCHANGED_TOKENS, List.class), List::of);
+            for (val exchangedToken : exchangedTokens) {
+                revoked += revokeToken(ticketRegistry, exchangedToken.toString(), visited);
+            }
+            ticketRegistry.deleteTicket(recordId);
+            LOGGER.debug("Revoked the tokens [{}] exchanged from [{}]", exchangedTokens, tokenId);
+        }
         return revoked;
     }
 

@@ -37,6 +37,29 @@ public interface RegisteredServiceOAuthTokenExchangePolicy extends Serializable 
     boolean canSubjectTokenActAs(Authentication subject, Authentication actor, String actorTokenType);
 
     /**
+     * Whether the policy allows a token for the requested resources and audience. A refused target is reported as
+     * {@code invalid_target}, any other refusal of the policy as {@code invalid_request} (RFC 8693, section 2.2.2).
+     *
+     * @param resources the requested resources
+     * @param audience  the requested audience
+     * @return true/false
+     */
+    default boolean isTargetAllowed(final Set<String> resources, final Set<String> audience) {
+        return true;
+    }
+
+    /**
+     * Whether the policy accepts actor tokens of the type, including the device secret of native SSO, which proves the
+     * subject token rather than naming an actor.
+     *
+     * @param actorTokenType the actor token type
+     * @return true/false
+     */
+    default boolean isActorTokenTypeAllowed(final String actorTokenType) {
+        return true;
+    }
+
+    /**
      * Whether the client may exchange tokens issued to another client. A client always exchanges its own tokens;
      * tokens of other clients only when the policy lists them.
      *
@@ -44,6 +67,17 @@ public interface RegisteredServiceOAuthTokenExchangePolicy extends Serializable 
      * @return true/false
      */
     default boolean isSubjectClientAllowed(final String subjectClientId) {
+        return false;
+    }
+
+    /**
+     * Whether the client may present an actor token issued to another client. A client always acts with its own
+     * tokens; with tokens of other clients only when the policy lists them.
+     *
+     * @param actorClientId the client the actor token was issued to
+     * @return true/false
+     */
+    default boolean isActorClientAllowed(final String actorClientId) {
         return false;
     }
 

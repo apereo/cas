@@ -13,7 +13,6 @@
   "tokenExchangePolicy": {
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
     "allowedTokenTypes": [ "java.util.HashSet", [
-      "urn:openid:params:token-type:device-secret",
       "urn:ietf:params:oauth:token-type:access_token",
       "urn:ietf:params:oauth:token-type:id_token",
       "urn:ietf:params:oauth:token-type:jwt"

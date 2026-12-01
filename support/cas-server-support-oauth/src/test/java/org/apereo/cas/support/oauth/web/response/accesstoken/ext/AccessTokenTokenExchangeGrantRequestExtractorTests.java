@@ -8,6 +8,8 @@ import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestException;
+import org.apereo.cas.support.oauth.validator.token.OAuth20TokenExchangeResolution;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
 import org.apereo.cas.ticket.InvalidTicketException;
 import org.apereo.cas.ticket.OAuth20UnauthorizedScopeRequestException;
@@ -81,7 +83,7 @@ class AccessTokenTokenExchangeGrantRequestExtractorTests extends AbstractOAuth20
         userProfile.addAttribute(OAuth20Constants.CLIENT_ID, registeredService.getClientId());
         userProfile.addAttributes((Map) RegisteredServiceTestUtils.getTestAttributes());
         storeProfileIntoSession(request, userProfile);
-        assertThrows(InvalidTicketException.class, () -> extractor.extract(request, response));
+        assertThrows(OAuth20InvalidRequestException.class, () -> extractor.extract(request, response));
 
         request.setParameter(OAuth20Constants.ACTOR_TOKEN, OAuth20JwtAccessTokenEncoder.toEncodableCipher(configurationContext,
             registeredService, actorToken, actorToken.getService(), true).encode(actorToken.getId()));
@@ -121,12 +123,47 @@ class AccessTokenTokenExchangeGrantRequestExtractorTests extends AbstractOAuth20
         val tokenContext = extractor.extract(request, response);
         assertNotNull(tokenContext);
         assertNotNull(tokenContext.getSubjectToken());
-        assertFalse(tokenContext.getTokenExchangeAudience().isEmpty());
+        assertEquals(Set.of(service.getClientId()), tokenContext.getTokenExchangeTargets());
         assertNull(tokenContext.getTokenExchangeResource());
         assertEquals(OAuth20TokenExchangeTypes.ACCESS_TOKEN, tokenContext.getSubjectTokenType());
         assertEquals(OAuth20TokenExchangeTypes.ACCESS_TOKEN, tokenContext.getRequestedTokenType());
         assertNotNull(tokenContext.getActorToken());
         assertSame(subjectToken.getTicketGrantingTicket(), tokenContext.getTicketGrantingTicket());
+        assertSame(subjectToken.getService(), tokenContext.getService());
+
+        request.addParameter(OAuth20Constants.AUDIENCE, "urn:example:backend");
+        request.addParameter(OAuth20Constants.RESOURCE, "https://api.example.org/one");
+        request.addParameter(OAuth20Constants.RESOURCE, "https://api.example.org/two");
+        val targetsContext = extractor.extract(request, response);
+        assertEquals(List.of(service.getClientId(), "urn:example:backend", "https://api.example.org/one", "https://api.example.org/two"),
+            List.copyOf(targetsContext.getTokenExchangeTargets()));
+        assertEquals("https://api.example.org/one", targetsContext.getTokenExchangeResource().getId());
+
+        OAuth20TokenExchangeResolution.of(request).accessToken(ticketRegistry, accessTokenJwtBuilder, subjectToken.getId());
+        ticketRegistry.deleteTicket(subjectToken.getId());
+        assertNotNull(extractor.extract(request, response).getSubjectToken());
+        assertThrows(InvalidTicketException.class, () -> extractor.extract(request, response));
+    }
+
+    @Test
+    void verifyExchangeOfAnotherClientTokenIsIssuedForTheRequester() throws Throwable {
+        val subjectService = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE));
+        val requester = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE));
+        val subjectToken = getAccessToken(subjectService.getServiceId(), subjectService.getClientId());
+        ticketRegistry.addTicket(subjectToken);
+
+        val request = new MockHttpServletRequest();
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        val userProfile = new DefaultOAuth20UserProfile(requester.getClientId());
+        userProfile.addAttribute(OAuth20Constants.CLIENT_ID, requester.getClientId());
+        storeProfileIntoSession(request, userProfile);
+
+        val tokenContext = extractor.extract(request, new MockHttpServletResponse());
+        assertEquals(requester.getClientId(), tokenContext.getRegisteredService().getClientId());
+        assertEquals(List.of(requester.getClientId()), tokenContext.getService().getAttributes().get(OAuth20Constants.CLIENT_ID));
+        assertNotEquals(subjectToken.getService().getId(), tokenContext.getService().getId());
     }
 
     @Test

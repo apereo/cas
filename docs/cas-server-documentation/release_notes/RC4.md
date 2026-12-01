@@ -689,16 +689,83 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   session; they used to start a full lifetime of their own outside any session, so exchanging a token again and again
   kept access alive after the subject token had expired and after logout.
 - {: .action data-area="oidc"} Security: an application exchanges tokens issued to other applications only when the
-  `allowedClientIds` of its [token exchange policy](../authentication/OAuth-ProtocolFlow-TokenExchange.html) list
-  them; other requests are refused with `invalid_request`. Any application allowed to exchange tokens used to be able to
-  turn another application's token into one of its own. Without `allowedAudience` in the policy, a requested audience must
+  `allowedSubjectClientIds` of its [token exchange policy](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  list them, and presents actor tokens issued to other applications only when its `allowedActorClientIds` list them;
+  other requests are refused with `invalid_request`. Any application allowed to exchange tokens used to be able to
+  turn another application's token into one of its own, and to name any party whose token it held as the actor. An
+  actor token bound to a DPoP key or client certificate now needs the same proof as a bound subject token. Without `allowedAudience` in the policy, a requested audience must
   be the client id of a registered application, or the OpenID Connect issuer, and is otherwise refused with
-  `invalid_target`; any audience used to be accepted. Applications that exchange tokens of other applications, native SSO
-  included, must list them.
+  `invalid_target`; any audience used to be accepted. Applications that exchange or act with tokens of other
+  applications, native SSO included, must list them.
 - {: .fixed data-area="oidc"} Security: a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) whose
   actor token the policy does not accept is refused; it used to be issued without the actor, impersonating the subject
   instead of acting for it. The actor of a delegated subject token is kept, and nested under a new actor as RFC 8693
   describes; it used to be dropped, so exchanging a delegated token gave a plain token for its subject.
+- {: .fixed data-area="oidc"} Refused [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html#errors)
+  requests receive the errors of RFC 8693: `invalid_request` for an invalid request, subject or actor token, or one the
+  token exchange policy does not accept, and `invalid_target` for a resource or audience the policy does not allow. Most
+  of them used to be answered with `invalid_grant`.
+- {: .fixed data-area="oidc"} Security: a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) of an
+  ID token, as subject or actor, no longer turns the authenticated client into the user. The user of the ID token used to
+  take over the client's profile, so it carried the client's attributes next to the ID token's own claims (`aud`, `exp`,
+  `sid`, `ds_hash` and the like), the requesting client's attributes could satisfy the `requiredActorTokenAttributes` of
+  the token exchange policy for an ID-token actor, and the rest of the request saw the user, or the actor, as the
+  authenticated client. The user is now built from the ID token's subject and its user claims alone.
+- {: .action data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html#supported-exchanges)
+  that requests an ID token returns it the way RFC 8693 describes: in `access_token`, with the token type `N_A` and the
+  ID token's own lifetime in `expires_in`, and with no `id_token` member. The response used to carry the ID token in
+  `id_token`, next to an access token that was never stored and could not be used, labelled `Bearer`, and the ID token's
+  `at_hash` was computed over that token. Clients that read `id_token` must read `access_token` instead. An ID token is
+  now issued only to OpenID Connect applications with the `openid` scope, expires no later than the subject token, and
+  other requests for one are refused with `invalid_request`.
+- {: .action data-area="oidc"} [Native SSO](../authentication/OIDC-Authentication-NativeSSO-MobileApps.html#token-exchange-request)
+  follows the specification more closely. An exchange for an access token also returns an ID token when `openid` is
+  granted, and a refresh token, in the same single sign-on session, when the application receives refresh tokens. The
+  issuer sent as the `audience` no longer becomes the audience of the issued tokens. The device secret is no longer
+  recorded as the actor of the issued tokens, is subject to the `allowedActorTokenTypes` of the token exchange policy,
+  and is compared exactly and in constant time. An application that does not bypass the approval prompt is refused with
+  `interaction_required`, since CAS cannot obtain the end-user's consent without the end-user; applications that use
+  native SSO must bypass the approval prompt. The `device-secret` token type no longer needs to be listed in
+  `allowedTokenTypes`, which only governs the requested token type. Validating the request no longer looks up the
+  application of the ID token twice.
+- {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) honors every
+  `resource` and `audience` parameter the request repeats, as RFC 8693 allows: each is checked against the application
+  and its token exchange policy, and the exchanged token is issued for all of them. Only the first of each used to be
+  read, so further targets were neither checked nor granted, and the token's audience was the first audience or else the
+  first resource. A `resource` that is not an absolute URI without a fragment is refused with `invalid_target`.
+- {: .action data-area="oidc"} Security: the `allowedAudience`, `allowedTokenTypes`, `allowedActorTokenTypes` and
+  `requiredActorTokenAttributes` of a [token exchange policy](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  must match the whole value, still ignoring case, and every requested audience must be allowed. A pattern used to
+  match any part of the value, so an allowed `https://api\.example\.org` also allowed `https://api.example.org.evil.com`
+  and a required `admin` was met by `not-admin`, and a request passed when any one of its audiences was allowed.
+  Policies that relied on partial matches, such as `jwt` for the JWT token type, must spell out the whole value or use
+  wildcards, such as `.*jwt`.
+- {: .changed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) reads each
+  token, application and single sign-on session it needs once per request: what the validation of the request resolves
+  is reused to build the exchanged token. An exchange with an actor token used to read the ticket registry twice for each
+  token, and native SSO verified the ID token three times and read its single sign-on session twice.
+- {: .action data-area="oidc"} Tokens issued by a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  record the token exchange grant type, which token introspection and access tokens issued as JWTs report as
+  `grant_type`, instead of the grant type of the subject token: resource servers that read it see
+  `urn:ietf:params:oauth:grant-type:token-exchange`. Exchanged tokens keep how the user signed in, the time, the
+  authentication methods and the multifactor authentication context, so their `auth_time`, `amr` and `acr` no longer
+  go missing, and access token customizations now apply to them.
+- {: .fixed data-area="oidc"} An ID token issued without an access token, for the `id_token` response type or by a
+  [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) that asks for an ID token, is built from an
+  access token that is never stored. That access token no longer counts toward, or is refused by, the
+  [maximum number of active access tokens](../authentication/OAuth-Authentication-TokenExpirationPolicy.html) of the
+  application, and it is no longer tracked as a descendant of the single sign-on session, where it took up a slot.
+- {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) of a token
+  issued to another client issues the exchanged token for a service of the requesting client, as other grants do. It
+  carried the service of the other client, which the issuer of token introspection, the attribute release of the user
+  profile and ID token, and the count of active access tokens were then based on.
+- {: .fixed data-area="oidc"} Security: revoking the subject token of a
+  [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) revokes the tokens exchanged from it, and
+  those exchanged from them in turn. They outlived it before: the revocation endpoint, the refresh token that issued the
+  subject token, an authorization code presented again, and the token management endpoint removed only the token they
+  were given. Exchanged tokens are recorded under their subject token in a record that expires with them. Deleting a
+  refresh token through the token management endpoint now also revokes the access tokens issued from it, as the
+  revocation endpoint does.
 - {: .fixed data-area="oidc"} Security: tokens issued by a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
   are bound to the [DPoP](../authentication/OIDC-Authentication-DPoP.html) key or client certificate the request proves,
   as tokens of other grants are, and a DPoP-bound or certificate-bound subject token is only exchanged along with proof of

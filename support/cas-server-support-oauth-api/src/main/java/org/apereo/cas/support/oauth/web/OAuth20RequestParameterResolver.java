@@ -207,6 +207,14 @@ public interface OAuth20RequestParameterResolver {
     Set<String> resolveRequestedResources(HttpServletRequest request);
 
     /**
+     * Resolve the requested audiences, every value of the repeated {@code audience} parameter (RFC 8693, section 2.1).
+     *
+     * @param request the request
+     * @return the audiences
+     */
+    Set<String> resolveRequestedAudience(HttpServletRequest request);
+
+    /**
      * Checks whether every requested resource is an absolute URI without a fragment that the service allows.
      *
      * @param request           the request

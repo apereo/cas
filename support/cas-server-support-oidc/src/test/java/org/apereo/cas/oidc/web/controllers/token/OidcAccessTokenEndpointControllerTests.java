@@ -12,6 +12,7 @@ import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
 import org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy;
+import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.ticket.TicketGrantingTicket;
 import org.apereo.cas.ticket.TicketGrantingTicketImpl;
 import org.apereo.cas.ticket.expiration.TimeoutExpirationPolicy;
@@ -218,9 +219,26 @@ class OidcAccessTokenEndpointControllerTests {
                     .queryParam(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.ID_TOKEN.getType())
                     .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id_token").exists())
+                .andExpect(jsonPath("$.id_token").doesNotExist())
                 .andExpect(jsonPath("$.access_token").exists())
+                .andExpect(jsonPath("$.token_type").value(OAuth20Constants.TOKEN_TYPE_NOT_APPLICABLE))
+                .andExpect(jsonPath("$.issued_token_type").value(OAuth20TokenExchangeTypes.ID_TOKEN.getType()))
+                .andExpect(jsonPath("$.expires_in").exists())
                 .andReturn();
+
+            mvc.perform(post("/cas/" + OidcConstants.BASE_OIDC_URL + '/' + OidcConstants.TOKEN_URL)
+                    .secure(true)
+                    .param(OAuth20Constants.CLIENT_ID, registeredService.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, registeredService.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.RESOURCE, resource)
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN, accessToken.getId())
+                    .queryParam(OAuth20Constants.SCOPE, OidcConstants.StandardScopes.EMAIL.getScope())
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
+                    .queryParam(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.ID_TOKEN.getType())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST))
+                .andExpect(jsonPath("$.access_token").doesNotExist());
         }
 
         @Test
@@ -253,6 +271,40 @@ class OidcAccessTokenEndpointControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST))
                 .andExpect(jsonPath("$.access_token").doesNotExist());
+
+            val issuer = oidcIssuerService.determineIssuer(Optional.empty());
+            val nativeSsoExchange = post("/cas/" + OidcConstants.BASE_OIDC_URL + '/' + OidcConstants.TOKEN_URL)
+                .secure(true)
+                .param(OAuth20Constants.CLIENT_ID, registeredService.getClientId())
+                .param(OAuth20Constants.CLIENT_SECRET, registeredService.getClientSecrets().getFirst().getValue())
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN, idToken.token())
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ID_TOKEN.getType())
+                .queryParam(OAuth20Constants.ACTOR_TOKEN, idToken.deviceSecret())
+                .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.DEVICE_SECRET.getType())
+                .queryParam(OAuth20Constants.AUDIENCE, issuer)
+                .queryParam(OAuth20Constants.SCOPE, OidcConstants.StandardScopes.OPENID.getScope())
+                .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+            mvc.perform(nativeSsoExchange)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INTERACTION_REQUIRED))
+                .andExpect(jsonPath("$.access_token").doesNotExist());
+
+            registeredService.setBypassApprovalPrompt(true);
+            registeredService.setGenerateRefreshToken(true);
+            registeredService.setJwtAccessToken(false);
+            servicesManager.save(registeredService);
+            val result = mvc.perform(nativeSsoExchange)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token").exists())
+                .andExpect(jsonPath("$.refresh_token").exists())
+                .andExpect(jsonPath("$.id_token").exists())
+                .andExpect(jsonPath("$.token_type").value(OAuth20Constants.TOKEN_TYPE_BEARER))
+                .andExpect(jsonPath("$.issued_token_type").value(OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType()))
+                .andReturn();
+            val exchangedToken = OAuth20Utils.resolveAccessToken(ticketRegistry, oidcAccessTokenJwtBuilder,
+                JsonPath.read(result.getResponse().getContentAsString(), "$.access_token").toString());
+            assertFalse(exchangedToken.getAuthentication().containsAttribute(OAuth20Constants.CLAIM_ACT));
+            assertFalse(exchangedToken.getAudience().contains(issuer));
         }
 
         @Test

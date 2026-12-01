@@ -39,7 +39,8 @@ the relevant registered service definition.
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
     "allowedResources": [ "java.util.HashSet", [ "..." ] ],
     "allowedAudience": [ "java.util.HashSet", [ "..." ] ],
-    "allowedClientIds": [ "java.util.HashSet", [ "..." ] ],
+    "allowedSubjectClientIds": [ "java.util.HashSet", [ "..." ] ],
+    "allowedActorClientIds": [ "java.util.HashSet", [ "..." ] ],
     "allowedTokenTypes": [ "java.util.HashSet", [
       "urn:ietf:params:oauth:token-type:access_token",
       "urn:ietf:params:oauth:token-type:jwt"
@@ -50,7 +51,9 @@ the relevant registered service definition.
 
 Furthermore, as it's shown the above example, one may define a dedicated token exchange policy that would control
 the allowed resources, audience and token types for the token exchange operation. All fields defined for the
-token exchange policy can accept regular expression patterns.
+token exchange policy can accept regular expression patterns, which must match the whole value: the allowed audience,
+token types and actor token types, and the values of the required actor token attributes, ignoring case; the resources and
+client ids, case-sensitively. Every requested audience must match one of the allowed audiences.
 
 The `allowedResources` of the policy follow the same rule as the `allowedResources` of the
 [service definition](OAuth-Authentication-Clients.html#resource-indicators): every requested `resource` must match one
@@ -59,13 +62,24 @@ defines any. When the service definition itself defines `allowedResources`, the 
 well, or the request is refused with `invalid_target`.
 
 An application always exchanges the tokens issued to it. Tokens issued to other applications are exchanged only when
-the `allowedClientIds` of its token exchange policy list the client ids of those applications, matched in full and
-case-sensitively; otherwise the request is refused with `invalid_request`. Without such a list, a token issued to one
-application can never be turned into a token of another.
+the `allowedSubjectClientIds` of its token exchange policy list the client ids of those applications, matched in full
+and case-sensitively; otherwise the request is refused with `invalid_request`. Without such a list, a token issued to
+one application can never be turned into a token of another. The exchanged token belongs to the requesting application,
+as tokens of other grants do, and not to the application the subject token was issued to.
+
+The same holds for the actor token: an application always acts with the tokens issued to it, and presents an actor
+token issued to another application only when the `allowedActorClientIds` of its token exchange policy list that
+application; otherwise the request is refused with `invalid_request`. The actor token is validated as the subject token
+is, and an actor token that is bound to a DPoP key or a client certificate needs the same proof.
 
 When the token exchange policy defines no `allowedAudience`, a requested `audience` must be the client id of a
 registered application; OpenID Connect also accepts its own issuer, as native SSO requests send it. Any other audience
 is refused with `invalid_target`.
+
+A request may name several target services with repeated `resource` and `audience` parameters, as
+[RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.1) allows. Each of them is checked as described above, a
+`resource` must be an absolute URI without a fragment, and the exchanged token is issued for all of them: its audience
+lists every requested audience and resource.
 
 {% endtab %}
 
@@ -154,6 +168,11 @@ The following combinations of token types are supported for impersonation operat
 | `urn:ietf:params:oauth:token-type:jwt`          | `urn:ietf:params:oauth:token-type:access_token` | Exchange an access token issued as JWT for another.                                                    |
 | `urn:ietf:params:oauth:token-type:jwt`          | `urn:ietf:params:oauth:token-type:jwt`          | Exchange an access token issued as JWT for another as JWT.                                             |
 
+An ID token is issued only to OpenID Connect applications, with the `openid` scope, and is the issued token itself, as
+[RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1) describes: the response carries it in `access_token`,
+with the token type `N_A`, since it is not an access token, and its own lifetime in `expires_in`. No access token is
+issued along with it. Like any exchanged token, the ID token expires no later than the subject token.
+
 The following combinations of token types are supported for delegation operations:
 
 | Subject Token Type                              | Issued Token Type                               | Description                                                |
@@ -170,7 +189,17 @@ none, and takes everything else from the access token it keeps. A JWT that CAS c
 such an access token, is refused.
 
 The exchanged token never outlives the subject token: it expires no later than the subject token, and it belongs to the
-single sign-on session of the subject token, as any token issued within that session does.
+single sign-on session of the subject token, as any token issued within that session does. Revoking the subject token
+revokes the tokens exchanged from it as well, and the tokens exchanged from those in turn, whether it is revoked at the
+[revocation endpoint](OAuth-Authentication.html), along with the refresh token it was issued with, or
+removed from the registry by the token management endpoint.
+
+The exchanged token records the token exchange grant type, which is what token introspection and access tokens issued as
+JWTs report as its `grant_type`. It keeps how the user signed in: the time of the authentication, its authentication
+methods and its multifactor authentication context, from which `auth_time`, `amr` and `acr` are built. These are taken
+from the single sign-on session of the subject token, or from the subject token when it has no session. The scopes,
+the proof of possession and the requested claims of the subject token are not carried over. Access token customizations
+that apply to tokens issued by CAS apply to exchanged tokens as well.
 
 The exchanged token is bound to the [DPoP](OIDC-Authentication-DPoP.html) key or the client certificate the token
 exchange request proves possession of, as tokens of other grants are. A subject token that is itself bound is only
@@ -178,6 +207,20 @@ exchanged by a request that proves it holds what the token is bound to: a DPoP p
 the request is refused with `invalid_dpop_proof`, or the same client certificate, or else the request is refused with
 `invalid_request`.
    
+## Errors
+
+Refused token exchange requests receive the following errors, as [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2)
+describes them:
+
+| Error                  | Reason                                                                                                                                                                                                                                                                                                                                                                                                                 |
+|------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `invalid_request`      | The request is invalid: a subject or actor token that is missing, unknown, expired or cannot be verified, tokens of an application the policy does not list, an actor or a requested token type the policy does not allow, a requested token type CAS cannot issue to the application, an ID token requested without the `openid` scope, or a certificate-bound subject or actor token without its client certificate. |
+| `invalid_target`       | A requested `resource` or `audience` that the application or its token exchange policy does not allow, or a `resource` that is not an absolute URI without a fragment.                                                                                                                                                                                                                                                 |
+| `invalid_dpop_proof`   | A DPoP-bound subject or actor token without a DPoP proof made with its key.                                                                                                                                                                                                                                                                                                                                            |
+| `invalid_scope`        | Requested scopes that the subject token was not granted.                                                                                                                                                                                                                                                                                                                                                               |
+| `interaction_required` | For native SSO, an application that asks the end-user for consent, as it does when it does not bypass the approval prompt.                                                                                                                                                                                                                                                                                             |
+| `invalid_grant`        | A client not allowed to use the token exchange grant, or, for native SSO, a device secret that does not match the ID token or a single sign-on session that has ended.                                                                                                                                                                                                                                                 |
+
 ## Delegation vs. Impersonation
 
 When principal `A` impersonates principal `B`, `A` is given all the rights that `B` has within some defined rights context and 

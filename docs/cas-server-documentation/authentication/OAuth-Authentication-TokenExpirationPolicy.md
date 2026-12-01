@@ -81,6 +81,10 @@ The expiration policy of access tokens can be defined on a per application basis
 }
 ```
 
+`maxActiveTokens`, when greater than zero, caps the access tokens issued to the application. An ID token issued without
+an access token, for the `id_token` response type or by a [token exchange](OAuth-ProtocolFlow-TokenExchange.html) that
+asks for an ID token, is built from an access token that is never issued or stored, which is neither counted nor refused.
+
 {% endtab %}
 
 {% tab oauthexppolicy OAuth Device Tokens %}

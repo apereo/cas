@@ -418,6 +418,11 @@ public interface OAuth20Constants {
     String TOKEN_TYPE_DPOP = "DPoP";
 
     /**
+     * The token type of a token exchange that issues a token other than an access token (RFC 8693, section 2.2.1).
+     */
+    String TOKEN_TYPE_NOT_APPLICABLE = "N_A";
+
+    /**
      * Client assertion type as jwt bearer.
      */
     String CLIENT_ASSERTION_TYPE_JWT_BEARER = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -491,6 +496,11 @@ public interface OAuth20Constants {
      * The requested resource is invalid, missing, unknown, or malformed.
      */
     String INVALID_TARGET = "invalid_target";
+
+    /**
+     * The request can only be granted after the end-user interacts with the authorization server.
+     */
+    String INTERACTION_REQUIRED = "interaction_required";
 
     /**
      * DPoP header.

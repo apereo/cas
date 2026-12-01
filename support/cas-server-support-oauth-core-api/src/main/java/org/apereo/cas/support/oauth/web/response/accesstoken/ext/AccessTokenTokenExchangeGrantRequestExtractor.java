@@ -7,8 +7,11 @@ import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
+import org.apereo.cas.support.oauth.profile.OAuth20UserProfile;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestException;
+import org.apereo.cas.support.oauth.validator.token.OAuth20TokenExchangeResolution;
 import org.apereo.cas.support.oauth.web.endpoints.OAuth20ConfigurationContext;
 import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.Ticket;
@@ -50,34 +53,57 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
         return OAuth20ResponseTypes.NONE;
     }
 
+    /**
+     * Extract the token exchange request, reusing what the validator resolved for it; the resolution ends with the
+     * extraction (see {@link OAuth20TokenExchangeResolution}).
+     *
+     * @param request  the request
+     * @param response the response
+     * @return the access token request context
+     * @throws Throwable the throwable
+     */
     @Override
     protected AccessTokenRequestContext extractRequest(final HttpServletRequest request, final HttpServletResponse response) throws Throwable {
+        try {
+            return extractTokenExchangeRequest(request, response);
+        } finally {
+            OAuth20TokenExchangeResolution.end(request);
+        }
+    }
+
+    private AccessTokenRequestContext extractTokenExchangeRequest(final HttpServletRequest request, final HttpServletResponse response)
+            throws Throwable {
         val configurationContext = getConfigurationContext().getObject();
 
         val requestParameterResolver = configurationContext.getRequestParameterResolver();
         val requestedScopes = requestParameterResolver.resolveRequestScopes(request);
         val userProfile = extractUserProfile(request, response)
             .orElseThrow(() -> new IllegalArgumentException("Authenticated client profile cannot be determined"));
-        val requestingClientId = Objects.requireNonNull(StringUtils.defaultIfBlank(
-            OAuth20Utils.getClientIdFromAuthenticatedProfile(userProfile), userProfile.getId()));
-        val requestingRegisteredService = OAuth20Utils.getRegisteredOAuthServiceByClientId(
-            configurationContext.getServicesManager(), requestingClientId);
+        val requestingClientId = getRequestingClientId(userProfile);
+        val requestingRegisteredService = OAuth20TokenExchangeResolution.of(request)
+            .registeredService(configurationContext.getServicesManager(), requestingClientId);
 
         val requestedTokenType = requestParameterResolver.resolveRequestParameter(request, OAuth20Constants.REQUESTED_TOKEN_TYPE)
             .orElseGet(OAuth20TokenExchangeTypes.ACCESS_TOKEN::getType);
         val subjectTokenType = requestParameterResolver.resolveRequestParameter(request, OAuth20Constants.SUBJECT_TOKEN_TYPE)
             .map(OAuth20TokenExchangeTypes::from)
             .orElseThrow(() -> new IllegalArgumentException("Subject token type cannot be undefined"));
-        val resource = requestParameterResolver.resolveRequestParameter(request, OAuth20Constants.RESOURCE);
-        val audience = requestParameterResolver.resolveRequestParameter(request, OAuth20Constants.AUDIENCE).orElse(null);
+        val resources = requestParameterResolver.resolveRequestedResources(request);
+        val targets = new LinkedHashSet<>(requestParameterResolver.resolveRequestedAudience(request));
+        targets.addAll(resources);
 
         val extractedRequest = extractSubjectTokenExchangeRequest(request, response);
         val scopes = extractedRequest.token() instanceof final OAuth20Token token
             ? extractRequestedScopesByToken(requestedScopes, token, request)
             : requestedScopes;
-        val requesterBoundRequest = new TokenExchangeRequest(extractedRequest.token(), extractedRequest.service(),
+        val subjectClientId = Optional.ofNullable(extractedRequest.registeredService()).map(OAuthRegisteredService::getClientId);
+        val exchangeService = requestingRegisteredService == null || subjectClientId.filter(requestingClientId::equals).isPresent()
+            ? extractedRequest.service()
+            : configurationContext.getAuthenticationBuilder().buildService(requestingRegisteredService, request, false);
+        val requesterBoundRequest = new TokenExchangeRequest(extractedRequest.token(), exchangeService,
             requestingRegisteredService, extractedRequest.authentication(), extractedRequest.ticketGrantingTicket());
-        val resourceService = resource
+        val resourceService = resources.stream()
+            .findFirst()
             .map(res -> {
                 val service = configurationContext.getWebApplicationServiceServiceFactory().createService(res);
                 service.getAttributes().put(OAuth20Constants.CLIENT_ID, List.of(requestingClientId));
@@ -93,8 +119,8 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
             .requestedTokenType(OAuth20TokenExchangeTypes.from(requestedTokenType))
             .subjectToken(extractedRequest.token())
             .tokenExchangeResource(resourceService)
-            .tokenExchangeAudience(audience)
-            .service(extractedRequest.service())
+            .tokenExchangeTargets(targets)
+            .service(exchangeService)
             .registeredService(requestingRegisteredService)
             .authentication(extractedRequest.authentication())
             .ticketGrantingTicket(extractedRequest.ticketGrantingTicket())
@@ -105,7 +131,9 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
     /**
      * Extract the token exchange request from the subject token. An access token, as its identifier or as the JWT CAS
      * issued for it, is the subject; see {@link OAuth20Utils#resolveAccessToken}. The exchanged token stays within the
-     * single sign-on session of the subject token, so that it ends with that session.
+     * single sign-on session of the subject token, so that it ends with that session. It is issued for the service of the
+     * subject token when the requesting client exchanges its own token, and otherwise for a service of the requesting
+     * client, as the tokens of other grants are, rather than for the service of another client.
      *
      * @param request  the request
      * @param response the response
@@ -121,11 +149,12 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
 
         val subjectToken = requestParameterResolver.resolveRequestParameter(request, OAuth20Constants.SUBJECT_TOKEN)
             .orElseThrow(() -> new IllegalArgumentException("Subject token cannot be undefined"));
+        val resolution = OAuth20TokenExchangeResolution.of(request);
         return switch (subjectTokenType) {
             case ACCESS_TOKEN, JWT -> {
-                val token = OAuth20Utils.resolveAccessToken(configurationContext.getTicketRegistry(),
+                val token = resolution.accessToken(configurationContext.getTicketRegistry(),
                     configurationContext.getAccessTokenJwtBuilder(), subjectToken);
-                val registeredService = OAuth20Utils.getRegisteredOAuthServiceByClientId(configurationContext.getServicesManager(), token.getClientId());
+                val registeredService = resolution.registeredService(configurationContext.getServicesManager(), token.getClientId());
                 yield new TokenExchangeRequest(token, token.getService(), registeredService,
                     token.getAuthentication(), token.getTicketGrantingTicket());
             }
@@ -134,9 +163,9 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
     }
 
     /**
-     * Get the authentication of the actor token, if one is presented. An actor that the token exchange policy does not
-     * accept refuses the exchange: issuing the token without the actor would turn the requested delegation into
-     * impersonation of the subject.
+     * Get the authentication of the actor token, if one is presented. An actor token that is invalid, or that the token
+     * exchange policy does not accept, refuses the exchange with {@code invalid_request} (RFC 8693, section 2.2.2):
+     * issuing the token without the actor would turn the requested delegation into impersonation of the subject.
      *
      * @param request          the request
      * @param response         the response
@@ -154,16 +183,28 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
         FunctionUtils.throwIf(actorToken.isPresent() && actorTokenType.isEmpty(),
             () -> new IllegalArgumentException("Actor token type cannot be undefined when actor token is provided"));
         if (actorToken.isPresent()) {
-            val actorAuthentication = extractActorTokenAuthentication(request, response, extractedRequest);
+            val actorAuthentication = resolveActorTokenAuthentication(request, response, extractedRequest);
             val tokenExchangePolicy = extractedRequest.registeredService() != null ? extractedRequest.registeredService().getTokenExchangePolicy() : null;
             if (tokenExchangePolicy == null || tokenExchangePolicy.canSubjectTokenActAs(extractedRequest.authentication(),
                 actorAuthentication, actorTokenType.map(OAuth20TokenExchangeTypes::getType).orElse(null))) {
                 return actorAuthentication;
             }
-            throw new IllegalArgumentException("Actor token is not allowed by the token exchange policy of client %s"
+            throw new OAuth20InvalidRequestException("Actor token is not allowed by the token exchange policy of client %s"
                 .formatted(extractedRequest.registeredService().getClientId()));
         }
         return null;
+    }
+
+    private Authentication resolveActorTokenAuthentication(final HttpServletRequest request, final HttpServletResponse response,
+                                                           final TokenExchangeRequest extractedRequest)
+            throws Throwable {
+        try {
+            return extractActorTokenAuthentication(request, response, extractedRequest);
+        } catch (final OAuth20InvalidRequestException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new OAuth20InvalidRequestException("Actor token is invalid: %s".formatted(e.getMessage()), e);
+        }
     }
 
     protected Authentication extractActorTokenAuthentication(final HttpServletRequest request, final HttpServletResponse response,
@@ -196,10 +237,16 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
             throws Throwable {
         val configurationContext = getConfigurationContext().getObject();
         return switch (actorTokenType) {
-            case ACCESS_TOKEN, JWT -> Objects.requireNonNull(OAuth20Utils.resolveAccessToken(configurationContext.getTicketRegistry(),
-                configurationContext.getAccessTokenJwtBuilder(), actorToken).getAuthentication());
+            case ACCESS_TOKEN, JWT -> Objects.requireNonNull(OAuth20TokenExchangeResolution.of(request)
+                .accessToken(configurationContext.getTicketRegistry(), configurationContext.getAccessTokenJwtBuilder(), actorToken)
+                .getAuthentication());
             default -> throw new IllegalArgumentException("Actor token type %s is not supported".formatted(actorTokenType));
         };
+    }
+
+    protected String getRequestingClientId(final OAuth20UserProfile userProfile) {
+        return Objects.requireNonNull(StringUtils.defaultIfBlank(
+            OAuth20Utils.getClientIdFromAuthenticatedProfile(userProfile), userProfile.getId()));
     }
 
     public record TokenExchangeRequest(Serializable token, Service service,
