@@ -187,6 +187,19 @@ class OAuth20DefaultTokenGeneratorTests {
         }
 
         @Test
+        void verifyExchangedTokenCarriesNoAuthorizationDetails() throws Throwable {
+            val registeredService = getRegisteredService(UUID.randomUUID().toString(), "secret",
+                Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE));
+            servicesManager.save(registeredService);
+            val subjectToken = getAccessToken(registeredService.getServiceId(), registeredService.getClientId());
+            doReturn(List.of(new LinkedHashMap<>(Map.of("type", "openid_credential")))).when(subjectToken).getAuthorizationDetails();
+            when(subjectToken.hasAuthorizationDetails()).thenReturn(true);
+            val exchangedToken = exchangeAccessToken(registeredService, subjectToken, new MockTicketGrantingTicket("casuser"));
+            assertFalse(exchangedToken.hasAuthorizationDetails());
+            assertTrue(exchangedToken.getAuthorizationDetails().isEmpty());
+        }
+
+        @Test
         void verifyExchangedTokensAreLimitedByPolicy() throws Throwable {
             val registeredService = getRegisteredService(UUID.randomUUID().toString(), "secret",
                 Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE));

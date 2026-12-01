@@ -28,6 +28,7 @@ import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
 import org.apereo.cas.util.CollectionUtils;
 import org.apereo.cas.util.DefaultUniqueTicketIdGenerator;
 import org.apereo.cas.util.EncodingUtils;
+import org.apereo.cas.util.RandomUtils;
 import org.apereo.cas.util.crypto.CertUtils;
 import org.apereo.cas.util.crypto.CipherExecutor;
 import org.apereo.cas.util.http.HttpUtils;
@@ -41,6 +42,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.oauth2.sdk.dpop.DefaultDPoPProofFactory;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.tuple.Pair;
 import org.apache.hc.core5.http.HttpStatus;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -661,6 +663,120 @@ class OAuth20AccessTokenEndpointControllerTests {
                 .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
                 .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
             return proof == null ? builder : builder.header(OAuth20Constants.DPOP, proof);
+        }
+
+        /*
+         * A user signs in to APP01 with the authorization code grant, and the token travels APP01 -> APP02 -> APP03 -> APP04:
+         * each application exchanges the token it received for one of its own, with the application it came from as the
+         * actor. The last token is still the user's, for APP04, and names the whole chain of actors, the latest first.
+         * Revoking the token the user signed in with revokes every token exchanged from it.
+         */
+        @Test
+        void verifyUserTokenTravelsThroughDelegationChain() throws Throwable {
+            val suffix = RandomUtils.randomAlphabetic(6);
+            val app01 = getRegisteredService("APP01-" + suffix, OAuth20GrantTypes.AUTHORIZATION_CODE, OAuth20GrantTypes.CLIENT_CREDENTIALS);
+            val app02 = getRegisteredService("APP02-" + suffix, OAuth20GrantTypes.TOKEN_EXCHANGE, OAuth20GrantTypes.CLIENT_CREDENTIALS);
+            val app03 = getRegisteredService("APP03-" + suffix, OAuth20GrantTypes.TOKEN_EXCHANGE, OAuth20GrantTypes.CLIENT_CREDENTIALS);
+            val app04 = getRegisteredService("APP04-" + suffix, OAuth20GrantTypes.TOKEN_EXCHANGE);
+            servicesManager.save(app01, app02, app03, app04);
+
+            val code = addCode(CoreAuthenticationTestUtils.getPrincipal("user123"), app01);
+            val userToken = mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                    .queryParam(OAuth20Constants.CLIENT_ID, app01.getClientId())
+                    .queryParam(OAuth20Constants.CLIENT_SECRET, app01.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.AUTHORIZATION_CODE.getType())
+                    .queryParam(OAuth20Constants.REDIRECT_URI, app01.getServiceId())
+                    .queryParam(OAuth20Constants.CODE, code.getId()))
+                .andExpect(status().isOk())
+                .andReturn().getModelAndView().getModel().get(OAuth20Constants.ACCESS_TOKEN).toString();
+            val signedIn = ticketRegistry.getTicket(userToken, OAuth20AccessToken.class);
+            assertEquals("user123", signedIn.getAuthentication().getPrincipal().getId());
+
+            val app01Token = issueClientCredentialsToken(app01);
+            mvc.perform(exchangeRequest(app02, userToken, OAuth20TokenExchangeTypes.ACCESS_TOKEN, app01Token,
+                    OAuth20TokenExchangeTypes.ACCESS_TOKEN, app02.getClientId()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
+
+            for (val pair : List.of(Pair.of(app02, app01), Pair.of(app03, app02), Pair.of(app04, app03))) {
+                pair.getLeft().setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+                    .setAllowedSubjectClientIds(Set.of(pair.getRight().getClientId()))
+                    .setAllowedActorClientIds(Set.of(pair.getRight().getClientId()))
+                    .setRequireActorToken(true));
+                servicesManager.save(pair.getLeft());
+            }
+
+            val app02Exchanged = exchangeToken(app02, userToken, OAuth20TokenExchangeTypes.ACCESS_TOKEN, app01Token,
+                OAuth20TokenExchangeTypes.ACCESS_TOKEN, app02.getClientId());
+            val app02Token = ticketRegistry.getTicket(app02Exchanged, OAuth20AccessToken.class);
+            assertEquals(app02.getClientId(), app02Token.getClientId());
+            assertEquals(List.of(app02.getClientId()), app02Token.getService().getAttributes().get(OAuth20Constants.CLIENT_ID));
+            assertEquals(signedIn.getTicketGrantingTicket().getId(), app02Token.getTicketGrantingTicket().getId());
+            assertEquals(OAuth20GrantTypes.TOKEN_EXCHANGE, app02Token.getGrantType());
+            assertEquals("user123", app02Token.getAuthentication().getPrincipal().getId());
+
+            val app03Exchanged = exchangeToken(app03, app02Exchanged, OAuth20TokenExchangeTypes.ACCESS_TOKEN,
+                issueClientCredentialsToken(app02), OAuth20TokenExchangeTypes.JWT, app03.getClientId());
+            val app04Exchanged = exchangeToken(app04, app03Exchanged, OAuth20TokenExchangeTypes.JWT,
+                issueClientCredentialsToken(app03), OAuth20TokenExchangeTypes.JWT, app04.getClientId());
+
+            val claims = Objects.requireNonNull(accessTokenJwtBuilder.unpack(Optional.of(app04), app04Exchanged));
+            assertEquals("user123", claims.getSubject());
+            assertEquals(List.of(app04.getClientId()), claims.getAudience());
+            val firstActor = claims.getJSONObjectClaim(OAuth20Constants.CLAIM_ACT);
+            assertEquals(app03.getClientId(), firstActor.get(OAuth20Constants.CLAIM_SUB));
+            val secondActor = (Map) firstActor.get(OAuth20Constants.CLAIM_ACT);
+            assertEquals(app02.getClientId(), secondActor.get(OAuth20Constants.CLAIM_SUB));
+            val thirdActor = (Map) secondActor.get(OAuth20Constants.CLAIM_ACT);
+            assertEquals(app01.getClientId(), thirdActor.get(OAuth20Constants.CLAIM_SUB));
+            assertFalse(thirdActor.containsKey(OAuth20Constants.CLAIM_ACT));
+
+            val app03TokenId = OAuth20Utils.resolveAccessToken(ticketRegistry, accessTokenJwtBuilder, app03Exchanged).getId();
+            val app04TokenId = OAuth20Utils.resolveAccessToken(ticketRegistry, accessTokenJwtBuilder, app04Exchanged).getId();
+            mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.REVOCATION_URL)
+                    .param(OAuth20Constants.CLIENT_ID, app01.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, app01.getClientSecrets().getFirst().getValue())
+                    .param(OAuth20Constants.TOKEN, userToken))
+                .andExpect(status().isOk());
+            for (val tokenId : List.of(userToken, app02Exchanged, app03TokenId, app04TokenId)) {
+                assertNull(ticketRegistry.getTicket(tokenId), () -> "Token was not revoked: " + tokenId);
+            }
+        }
+
+        private String issueClientCredentialsToken(final OAuthRegisteredService service) throws Exception {
+            val result = mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                    .param(OAuth20Constants.CLIENT_ID, service.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, service.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.CLIENT_CREDENTIALS.getType()))
+                .andExpect(status().isOk())
+                .andReturn();
+            return JsonPath.read(result.getResponse().getContentAsString(), "$.access_token").toString();
+        }
+
+        private MockHttpServletRequestBuilder exchangeRequest(final OAuthRegisteredService requester, final String subjectToken,
+                                                              final OAuth20TokenExchangeTypes subjectTokenType, final String actorToken,
+                                                              final OAuth20TokenExchangeTypes requestedTokenType, final String audience) {
+            return post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                .param(OAuth20Constants.CLIENT_ID, requester.getClientId())
+                .param(OAuth20Constants.CLIENT_SECRET, requester.getClientSecrets().getFirst().getValue())
+                .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType())
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN, subjectToken)
+                .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, subjectTokenType.getType())
+                .queryParam(OAuth20Constants.ACTOR_TOKEN, actorToken)
+                .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType())
+                .queryParam(OAuth20Constants.REQUESTED_TOKEN_TYPE, requestedTokenType.getType())
+                .queryParam(OAuth20Constants.AUDIENCE, audience);
+        }
+
+        private String exchangeToken(final OAuthRegisteredService requester, final String subjectToken,
+                                     final OAuth20TokenExchangeTypes subjectTokenType, final String actorToken,
+                                     final OAuth20TokenExchangeTypes requestedTokenType, final String audience)
+                throws Exception {
+            val result = mvc.perform(exchangeRequest(requester, subjectToken, subjectTokenType, actorToken, requestedTokenType, audience))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issued_token_type").value(requestedTokenType.getType()))
+                .andReturn();
+            return JsonPath.read(result.getResponse().getContentAsString(), "$.access_token").toString();
         }
 
         private JWTClaimsSet exchangeForJwt(final OAuthRegisteredService service, final String subjectToken,

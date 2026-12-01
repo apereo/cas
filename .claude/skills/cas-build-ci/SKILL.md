@@ -73,6 +73,12 @@ description: "Gradle build settings (configuration cache, Isolated Projects, bui
 
 ## Native images
 
+- Hibernate Validator 9.2 chooses Hibernate Accessor's class-file factory on Java 24+, which attempts to define
+  `$$HibernateAccessor` classes at runtime and fails in native images. The native support module substitutes
+  `AccessorFactory.classFile(AccessorConfiguration)` with the reflection factory, preserving the access configuration
+  for independently bootstrapped validators too. A Spring Boot customizer alone misses the bean-validation
+  post-processor's factory. Keep reflection hints for constrained fields and getter invocation; a JVM-only test cannot
+  verify the substitution, so check a compiled native executable when changing this workaround.
 - Keep the native builder's default CI heap at 12 GiB on the 16 GiB hosted runner. A 14 GiB heap leaves too little
   room for native allocations, Gradle and the runner; run 42389952060 lost 60 runners, most available logs ending near
   image layout. The shutdown messages do not prove OOM, so verify the next CI run. Use `nativeImageHeapSize` to

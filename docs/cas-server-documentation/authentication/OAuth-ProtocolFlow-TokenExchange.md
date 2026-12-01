@@ -207,9 +207,11 @@ removed from the registry by the token management endpoint.
 The exchanged token records the token exchange grant type, which is what token introspection and access tokens issued as
 JWTs report as its `grant_type`. It keeps how the user signed in: the time of the authentication, its authentication
 methods and its multifactor authentication context, from which `auth_time`, `amr` and `acr` are built. These are taken
-from the single sign-on session of the subject token, or from the subject token when it has no session. The scopes,
-the proof of possession and the requested claims of the subject token are not carried over. Access token customizations
-that apply to tokens issued by CAS apply to exchanged tokens as well.
+from the single sign-on session of the subject token, or from the subject token when it has no session. Its scopes are
+the requested scopes that both the subject token and the application were granted, and it keeps the claims the subject
+token was requested with. The proof of possession of the subject token is not carried over, and neither are
+authorization details ([RFC 9396](https://www.rfc-editor.org/rfc/rfc9396)): an exchanged token carries none. Access
+token customizations that apply to tokens issued by CAS apply to exchanged tokens as well.
 
 The exchanged token is bound to the [DPoP](OIDC-Authentication-DPoP.html) key or the client certificate the token
 exchange request proves possession of, as tokens of other grants are. A subject token that is itself bound is only
