@@ -598,6 +598,13 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   request metrics the server already keeps. *Home* cards can be hidden, brought back or reset to the original layout,
   and the browser remembers the choice; Home asks the server only for what the shown cards need, so a card that is slow
   to fill can be hidden to take its work off the server.
+- {: .new data-area="ui"} Every application in [Palantir](../installation/Admin-Dashboard.html) has a page of its own,
+  where every link to an application lands, from *Home*, the charts, the audit log, the search box and the access
+  check: its protocol and state, its definition, who may use it and how, its sign-ins over the last two hours and its
+  latest changes with who made them, with the actions of its card. Each page of Palantir now fetches its scripts the
+  first time it is opened. Lookups that fill a page, such as a user's sessions or devices, show their progress on the
+  page with a way to cancel instead of blocking the dashboard, and pages that refresh themselves show when they last
+  refreshed, whether a refresh failed or waits while the window is in the background, and can be paused.
 - {: .new data-area="ui"} Audit records name what an action was for in a field of their own, the *target*: the id of
   the application signed in to, when CAS knows it, and the multifactor provider that was triggered. Every audit storage
   keeps it, and the [audit log endpoint](../audits/Audits.html) can count records per target as well as per action and

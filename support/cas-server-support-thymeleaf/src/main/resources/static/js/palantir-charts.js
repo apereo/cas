@@ -506,12 +506,9 @@ function palantirApplicationIsGone(id) {
 }
 
 /**
- * Open the definition of an application, from the Top applications chart, its list, the audit log or Home, in the
- * application wizard, the way the Edit button of its card does, closing an enlarged copy of the chart first. Getting
- * the applications page ready, building the wizard and reading the application's definition happen at the same time
- * rather than one after the other, so the wizard shows as soon as the slowest of them is done. Whether the application
- * still exists is decided by that read, not by the list of applications read earlier: one CAS no longer has says so
- * instead.
+ * Open an application on its own page, from the Top applications chart, its list, the audit log or Home, closing an
+ * enlarged copy of the chart first. Whether the application still exists is decided by reading it, not by the list of
+ * applications read earlier: one CAS no longer has says so instead.
  *
  * @param {string} id the id of the application
  */
@@ -520,13 +517,8 @@ async function openTopApplication(id) {
         return;
     }
     $(".palantir-magnifier.ui-dialog-content").dialog("close");
-    const definition = Promise.resolve($.get(`${CasActuatorEndpoints.registeredServices()}/${encodeURIComponent(id)}`))
-        .then(response => ({response}), xhr => ({xhr}));
-    await Promise.all([
-        PalantirScripts.load("applications").then(() => buildRegisteredServiceWizardFields(), () => undefined),
-        initializeDashboardTab(Tabs.APPLICATIONS)
-    ]);
-    const {response, xhr} = await definition;
+    const {response, xhr} = await Promise.resolve($.get(`${CasActuatorEndpoints.registeredServices()}/${encodeURIComponent(id)}`))
+        .then(answer => ({response: answer}), failed => ({xhr: failed}));
     if (response !== null && typeof response === "object") {
         palantirSawApplication(id, true);
     } else if (!xhr || xhr.status === 404) {
@@ -542,9 +534,7 @@ async function openTopApplication(id) {
         displayBanner(xhr);
         return;
     }
-    if (typeof PalantirServiceEditor !== "undefined") {
-        PalantirServiceEditor.openApplicationInWizard(response);
-    }
+    await navigateToApplication(id);
 }
 
 /**

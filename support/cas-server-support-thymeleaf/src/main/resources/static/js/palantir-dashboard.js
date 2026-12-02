@@ -105,9 +105,26 @@ class PalantirLinks {
     };
 
     static CLEARED = {
+        applications: () => {
+            palantirApplicationNavigation++;
+            if (typeof PalantirApplicationDetail !== "undefined") {
+                PalantirApplicationDetail.close();
+            }
+        },
         users: () => {
             if (typeof PalantirUserLookup !== "undefined") {
                 PalantirUserLookup.clear();
+            }
+        }
+    };
+
+    /**
+     * What a page puts away when another page is shown, so coming back to it by the rail shows what its link names.
+     */
+    static LEFT = {
+        applications: () => {
+            if (typeof PalantirApplicationDetail !== "undefined") {
+                PalantirApplicationDetail.close();
             }
         }
     };
@@ -159,7 +176,8 @@ class PalantirLinks {
     /**
      * Put what is shown in the address bar, unless it is what a link being followed shows, which is already there. Any
      * other page or detail shown meanwhile, such as the operator opening another page while a user is still being
-     * looked up, takes over from that link, so the address follows what is on screen.
+     * looked up, takes over from that link, so the address follows what is on screen. A page shown again without what
+     * was named on it, such as the list of applications after one of them, gets the page's own link.
      *
      * @param tab the page shown
      * @param detail what on it, if anything
@@ -177,7 +195,7 @@ class PalantirLinks {
             PalantirLinks.following = null;
         }
         const current = PalantirLinks.parse(location.hash);
-        if (detail === null && current.tab === page) {
+        if (detail === null && current.tab === page && current.detail === null) {
             return;
         }
         const fragment = PalantirLinks.fragment(page, detail);
@@ -493,7 +511,9 @@ function retrieveDashboardUrl() {
  * The active class stays on the list item, because the stylesheet and several
  * selectors key off it. aria-current moves to the button inside it: the button
  * is the interactive element, so it is what assistive technology reports the
- * current location on.
+ * current location on. Choosing the page already shown while something on it is
+ * shown, such as an application, shows the page itself again, and leaving a page
+ * puts away what it showed that its link no longer names (PalantirLinks.LEFT).
  *
  * @param selectedItem the rail list item, or any element inside it
  * @returns {number} the tab index the rail item points at
@@ -512,6 +532,14 @@ function selectSidebarMenuButton(selectedItem) {
             window.sessionStorage.setItem("PalantirSelectedTab", page?.key ?? index);
         } catch (error) {
             console.debug("The current page is not kept for a reload", error);
+        }
+        const current = PalantirLinks.parse(location.hash);
+        if (PalantirLinks.following === null && page && current.tab === page && current.detail !== null) {
+            PalantirLinks.CLEARED[page.key]?.();
+        }
+        const left = Tabs.byIndex(currentActiveTab);
+        if (left && left !== page) {
+            PalantirLinks.LEFT[left.key]?.();
         }
         PalantirLinks.shown(page);
         updatePalantirNavigationGroups();
@@ -780,10 +808,10 @@ async function updateNavigationSidebar() {
 let palantirApplicationNavigation = 0;
 
 /**
- * Select a registered service on the applications tab, revealing that tab first. The applications are read again
- * when the service is not among them yet, such as when it was just saved. When the operator moves to another page, or
- * to another application, while the applications are prepared or read, nothing is selected and the address is left to
- * the newer navigation.
+ * Show a registered service on its own page on the applications tab, revealing that tab first, with its row selected
+ * in the list behind it. The applications are read again when the service is not among them yet, such as when it was
+ * just saved. When the operator moves to another page, or to another application, while the applications are prepared
+ * or read, nothing is shown and the address is left to the newer navigation.
  *
  * @param serviceIdToFind the registered service id to look for
  */
@@ -812,8 +840,9 @@ async function navigateToApplication(serviceIdToFind) {
         displayBanner(`Could not find a registered service with id ${id}`);
         return;
     }
-    requestAnimationFrame(() => $(`#applicationsCards .palantir-application-card[data-service-id="${CSS.escape(id)}"]:visible`)
-        .first().each((index, card) => card.scrollIntoView({block: "center"})));
+    if (typeof PalantirApplicationDetail !== "undefined") {
+        PalantirApplicationDetail.open(id);
+    }
     PalantirLinks.shown(Tabs.APPLICATIONS, id);
 }
 
