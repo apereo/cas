@@ -57,9 +57,6 @@ public class DelegatedAuthenticationIdentityProviderFinalizeLogoutAction extends
                 WebUtils.putLogoutRedirectUrl(request, logoutRequest.getTarget());
             }
         }
-        webContext.getRequestAttribute(SingleLogoutContinuation.class.getName(), SingleLogoutContinuation.class)
-            .ifPresent(continuation ->
-                requestContext.getConversationScope().put(SingleLogoutContinuation.class.getName(), continuation));
         
         webContext.getRequestAttribute(
                 SingleLogoutContinuation.class.getName(),
