@@ -513,8 +513,8 @@ async function initializeAuditEventsOperations() {
         });
         auditEventsRefreshButton.off("click").on("click", updateAuditEventsTable);
 
-        PalantirPolling.every("audit events", updateAuditEventsTable,
+        const refreshAuditEvents = PalantirPolling.every("audit events", updateAuditEventsTable,
             {tab: Tabs.LOGGING, panel: "#auditevents-tab", status: "#auditevents-tab"});
-        updateAuditEventsTable();
+        refreshAuditEvents();
     }
 }

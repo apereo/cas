@@ -28,10 +28,16 @@ public enum OAuth20TokenExchangeTypes {
     ID_TOKEN("urn:ietf:params:oauth:token-type:id_token"),
     /**
      * The token type identifier for a JSON Web Token (JWT) in OAuth token exchange.
-     * CAS does not support signed or encrypted JWTs; there is no standard way to
-     * obtain the key to verify the signature of a JWT with.
+     * CAS accepts the JWTs it issued for its own access tokens, verified with the keys
+     * of the application they were issued for, and issues access tokens as JWTs.
      */
-    JWT("urn:ietf:params:oauth:token-type:jwt");
+    JWT("urn:ietf:params:oauth:token-type:jwt"),
+    /**
+     * The token type identifier for an OAuth refresh token issued by CAS (RFC 8693, section 3).
+     * It is a subject token only for the client it was issued to, when its token exchange
+     * policy allows it, and it is issued only to applications given refresh tokens.
+     */
+    REFRESH_TOKEN("urn:ietf:params:oauth:token-type:refresh_token");
 
     private final String type;
 

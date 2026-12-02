@@ -9,6 +9,7 @@ import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestException;
 import org.apereo.cas.support.oauth.web.response.accesstoken.OAuth20TokenGeneratedResult;
 import org.apereo.cas.support.oauth.web.response.accesstoken.OAuth20TokenHashGenerator;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20AccessTokenResponseResult;
@@ -31,7 +32,7 @@ class OidcAccessTokenResponseGeneratorTests extends AbstractOidcTests {
     void verifyTokenChangeForIdToken() throws Throwable {
         val accessToken = getAccessToken();
 
-        val registeredService = getOidcRegisteredService();
+        val registeredService = getOidcRegisteredService().setEncryptIdToken(false);
         val token = OAuth20TokenGeneratedResult
             .builder()
             .accessToken(accessToken)
@@ -58,11 +59,17 @@ class OidcAccessTokenResponseGeneratorTests extends AbstractOidcTests {
         val modelAndView = oidcAccessTokenResponseGenerator.generate(result);
         assertNotNull(modelAndView);
         val modelMap = modelAndView.getModelMap();
-        assertTrue(modelMap.containsKey(OAuth20Constants.ACCESS_TOKEN));
-        assertTrue(modelMap.containsKey(OAuth20Constants.TOKEN_TYPE));
-        assertTrue(modelMap.containsKey(OidcConstants.ID_TOKEN));
-        assertTrue(modelMap.containsKey(OAuth20Constants.ISSUED_TOKEN_TYPE));
+        assertFalse(modelMap.containsKey(OidcConstants.ID_TOKEN));
+        assertEquals(OAuth20Constants.TOKEN_TYPE_NOT_APPLICABLE, modelMap.get(OAuth20Constants.TOKEN_TYPE));
         assertEquals(OAuth20TokenExchangeTypes.ID_TOKEN.getType(), modelMap.get(OAuth20Constants.ISSUED_TOKEN_TYPE));
+        val claims = oidcTokenSigningAndEncryptionService.decode(modelMap.get(OAuth20Constants.ACCESS_TOKEN).toString(), Optional.of(registeredService));
+        assertEquals(registeredService.getClientId(), claims.getStringClaimValue(OAuth20Constants.CLIENT_ID));
+        assertFalse(claims.hasClaim(OidcConstants.CLAIM_AT_HASH));
+        val expiresIn = (Long) modelMap.get(OAuth20Constants.EXPIRES_IN);
+        assertTrue(expiresIn > 0 && expiresIn <= claims.getExpirationTime().getValue() - claims.getIssuedAt().getValue());
+
+        when(accessToken.getScopes()).thenReturn(Set.of(OidcConstants.StandardScopes.PROFILE.getScope()));
+        assertThrows(OAuth20InvalidRequestException.class, () -> oidcAccessTokenResponseGenerator.generate(result));
     }
 
     @Test

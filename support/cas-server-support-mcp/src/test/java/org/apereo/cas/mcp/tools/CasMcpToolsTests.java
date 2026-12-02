@@ -9,7 +9,9 @@ import org.apereo.cas.authentication.mfa.TestMultifactorAuthenticationProvider;
 import org.apereo.cas.consent.ConsentDecisionBuilder;
 import org.apereo.cas.consent.ConsentRepository;
 import org.apereo.cas.mcp.BaseCasMcpTests;
+import org.apereo.cas.mcp.CasMcpConfirmationInterceptor;
 import org.apereo.cas.mcp.CasMcpEvaluationContextFactory;
+import org.apereo.cas.mcp.CasMcpOperationNotConfirmedException;
 import org.apereo.cas.mcp.CasMcpSessionReferences;
 import org.apereo.cas.mcp.audit.CasMcpAuditor;
 import org.apereo.cas.mcp.audit.CasMcpOperation;
@@ -22,6 +24,8 @@ import org.apereo.cas.services.ChainingRegisteredServiceAccessStrategy;
 import org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy;
 import org.apereo.cas.services.DefaultRegisteredServiceMultifactorPolicy;
 import org.apereo.cas.services.DefaultRegisteredServiceProperty;
+import org.apereo.cas.services.DefaultRegisteredServiceServiceTicketExpirationPolicy;
+import org.apereo.cas.services.OidcRegisteredService;
 import org.apereo.cas.services.RegisteredServiceTestUtils;
 import org.apereo.cas.services.ReturnAllAttributeReleasePolicy;
 import org.apereo.cas.services.ServicesManager;
@@ -39,6 +43,8 @@ import org.apereo.cas.trusted.authentication.api.MultifactorAuthenticationTrustS
 import org.apereo.cas.util.DefaultUniqueTicketIdGenerator;
 import org.apereo.cas.util.spring.beans.BeanSupplier;
 import org.apereo.cas.util.text.MessageSanitizer;
+import org.apereo.cas.version.EntityHistoryRepository;
+import org.apereo.cas.version.HistoricalEntity;
 import org.apereo.cas.web.support.ThrottledSubmission;
 import org.apereo.cas.web.support.ThrottledSubmissionsStore;
 import org.apereo.cas.webauthn.storage.WebAuthnCredentialRepository;
@@ -48,6 +54,8 @@ import com.yubico.webauthn.RegisteredCredential;
 import com.yubico.webauthn.data.AuthenticatorTransport;
 import com.yubico.webauthn.data.ByteArray;
 import com.yubico.webauthn.data.UserIdentity;
+import io.modelcontextprotocol.server.McpSyncServerExchange;
+import io.modelcontextprotocol.spec.McpSchema;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.apereo.inspektr.audit.annotation.Audit;
@@ -64,6 +72,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
@@ -71,6 +80,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.Cookie;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -81,7 +91,7 @@ import static org.mockito.Mockito.*;
  * @author Misagh Moayyed
  * @since 8.1.0
  */
-@Tag("RestfulApi")
+@Tag("MCP")
 @SpringBootTest(classes = BaseCasMcpTests.SharedTestConfiguration.class,
     properties = "CasFeatureModule.AI.mcp-write.enabled=true",
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -138,6 +148,70 @@ class CasMcpToolsTests extends BaseCasMcpTests {
     @Autowired
     @Qualifier("casSurrogateTools")
     private CasSurrogateTools casSurrogateTools;
+
+    @Autowired
+    @Qualifier("casTicketExpirationTools")
+    private CasTicketExpirationTools casTicketExpirationTools;
+
+    @Autowired
+    @Qualifier("casWebflowTools")
+    private CasWebflowTools casWebflowTools;
+
+    @Autowired
+    @Qualifier("casValidationTools")
+    private CasValidationTools casValidationTools;
+
+    @Autowired
+    @Qualifier("casGeoLocationTools")
+    private CasGeoLocationTools casGeoLocationTools;
+
+    @Autowired
+    @Qualifier("casOAuthTools")
+    private CasOAuthTools casOAuthTools;
+
+    @Autowired
+    @Qualifier("casServiceHistoryTools")
+    private CasServiceHistoryTools casServiceHistoryTools;
+
+    @Autowired
+    @Qualifier("casPasswordManagementTools")
+    private CasPasswordManagementTools casPasswordManagementTools;
+
+    @Autowired
+    @Qualifier("casX509Tools")
+    private CasX509Tools casX509Tools;
+
+    @Autowired
+    @Qualifier("casJwtTokenTools")
+    private CasJwtTokenTools casJwtTokenTools;
+
+    @Autowired
+    @Qualifier("casOidcFederationTools")
+    private CasOidcFederationTools casOidcFederationTools;
+
+    @Autowired
+    @Qualifier("casVerifiableCredentialTools")
+    private CasVerifiableCredentialTools casVerifiableCredentialTools;
+
+    @Autowired
+    @Qualifier("casGroupMembershipTools")
+    private CasGroupMembershipTools casGroupMembershipTools;
+
+    @Autowired
+    @Qualifier("casServiceAdministrationTools")
+    private CasServiceAdministrationTools casServiceAdministrationTools;
+
+    @Autowired
+    @Qualifier("casNotificationAdministrationTools")
+    private CasNotificationAdministrationTools casNotificationAdministrationTools;
+
+    @Autowired
+    @Qualifier("casSamlIdPAdministrationTools")
+    private CasSamlIdPAdministrationTools casSamlIdPAdministrationTools;
+
+    @Autowired
+    @Qualifier("casPasswordManagementAdministrationTools")
+    private CasPasswordManagementAdministrationTools casPasswordManagementAdministrationTools;
 
     @Autowired
     @Qualifier(CasEventRepository.BEAN_NAME)
@@ -305,6 +379,11 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         assertTrue(AopUtils.isAopProxy(casOneTimeTokenAdministrationTools));
         assertTrue(AopUtils.isAopProxy(casWebAuthnAdministrationTools));
         assertTrue(AopUtils.isAopProxy(casOAuthAdministrationTools));
+        Stream.of(casTicketExpirationTools, casWebflowTools, casValidationTools, casGeoLocationTools, casOAuthTools, casServiceHistoryTools,
+                casPasswordManagementTools, casX509Tools, casJwtTokenTools, casOidcFederationTools, casVerifiableCredentialTools,
+                casGroupMembershipTools, casServiceAdministrationTools, casNotificationAdministrationTools, casSamlIdPAdministrationTools,
+                casPasswordManagementAdministrationTools)
+            .forEach(tools -> assertTrue(AopUtils.isAopProxy(tools), tools::toString));
     }
 
     @Test
@@ -321,22 +400,26 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest(), new MockHttpServletResponse()));
         try {
             assertEquals("Only session references returned by findSessions are accepted",
-                casAdministrationTools.revokeSessions(username, ticketIds.getFirst()).reason());
-            assertNotNull(casAdministrationTools.revokeSessions("someone-else", CasMcpSessionReferences.of(ticketIds.getFirst())).reason());
+                casAdministrationTools.revokeSessions(username, ticketIds.getFirst(), null, null).reason());
+            assertNotNull(casAdministrationTools.revokeSessions("someone-else", CasMcpSessionReferences.of(ticketIds.getFirst()), null, null).reason());
             assertNotNull(ticketRegistry.getTicket(ticketIds.getFirst()));
 
             val reference = CasMcpSessionReferences.of(ticketIds.getFirst());
-            val single = casAdministrationTools.revokeSessions(username, reference);
+            val single = casAdministrationTools.revokeSessions(username, reference, null, null);
             assertEquals(1, single.count(), single::toString);
             assertEquals(reference, single.sessions().getFirst().sessionReference());
             assertNull(ticketRegistry.getTicket(ticketIds.getFirst()));
             assertNotNull(ticketRegistry.getTicket(ticketIds.getLast()));
 
-            val all = casAdministrationTools.revokeSessions(username, null);
+            val exchange = mock(McpSyncServerExchange.class);
+            val all = casAdministrationTools.revokeSessions(username, null, exchange,
+                new McpSchema.CallToolRequest("revokeSessions", Map.of("username", username), Map.of("progressToken", 7)));
             assertEquals(1, all.count(), all::toString);
+            verify(exchange).progressNotification(argThat(notification -> Integer.valueOf(7).equals(notification.progressToken())
+                && notification.progress() == 1D && notification.total() == 1D));
             assertEquals(0, ticketRegistry.countSessionsFor(username));
             assertTrue(ticketIds.stream().noneMatch(all.toString()::contains), all::toString);
-            assertEquals(0, casAdministrationTools.revokeSessions(username, null).count());
+            assertEquals(0, casAdministrationTools.revokeSessions(username, null, null, null).count());
         } finally {
             RequestContextHolder.resetRequestAttributes();
         }
@@ -357,10 +440,10 @@ class CasMcpToolsTests extends BaseCasMcpTests {
                 .expiration(now.plusMinutes(5))
                 .build());
         }
-        assertEquals("A username or a client IP address is required", casAdministrationTools.releaseThrottledLogins(null, " ").reason());
-        assertEquals(1, casAdministrationTools.releaseThrottledLogins(username.toUpperCase(Locale.ENGLISH), "192.0.2.30").released());
-        assertEquals(1, casAdministrationTools.releaseThrottledLogins(username, null).released());
-        assertEquals(0, casAdministrationTools.releaseThrottledLogins(username, null).released());
+        assertEquals("A username or a client IP address is required", casAdministrationTools.releaseThrottledLogins(null, " ", null).reason());
+        assertEquals(1, casAdministrationTools.releaseThrottledLogins(username.toUpperCase(Locale.ENGLISH), "192.0.2.30", null).released());
+        assertEquals(1, casAdministrationTools.releaseThrottledLogins(username, null, null).released());
+        assertEquals(0, casAdministrationTools.releaseThrottledLogins(username, null, null).released());
         assertEquals(0, casThrottleTools.findThrottledLogins(username, null).count());
     }
 
@@ -369,13 +452,13 @@ class CasMcpToolsTests extends BaseCasMcpTests {
     void verifySetServiceEnabled() {
         val registeredService = newRegisteredService(newServiceUrl(), Map.of(), new ReturnAllAttributeReleasePolicy());
         servicesManager.save(registeredService);
-        val disabled = casAdministrationTools.setServiceEnabled(registeredService.getId(), false);
+        val disabled = casAdministrationTools.setServiceEnabled(registeredService.getId(), false, null);
         assertEquals(Boolean.TRUE, disabled.previouslyEnabled(), disabled::toString);
         assertEquals(Boolean.FALSE, disabled.enabled());
         assertEquals("DefaultRegisteredServiceAccessStrategy", disabled.accessStrategy());
         assertFalse(Objects.requireNonNull(servicesManager.findServiceBy(registeredService.getId()))
             .getAccessStrategy().isServiceAccessAllowed(registeredService, null));
-        val enabled = casAdministrationTools.setServiceEnabled(registeredService.getId(), true);
+        val enabled = casAdministrationTools.setServiceEnabled(registeredService.getId(), true, null);
         assertEquals(Boolean.FALSE, enabled.previouslyEnabled());
         assertEquals(Boolean.TRUE, enabled.enabled());
 
@@ -384,15 +467,15 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         chain.addStrategy(new DefaultRegisteredServiceAccessStrategy());
         chained.setAccessStrategy(chain);
         servicesManager.save(chained);
-        assertEquals(Boolean.FALSE, casAdministrationTools.setServiceEnabled(chained.getId(), false).enabled());
+        assertEquals(Boolean.FALSE, casAdministrationTools.setServiceEnabled(chained.getId(), false, null).enabled());
 
         val unchangeable = newRegisteredService(newServiceUrl(), Map.of(), new ReturnAllAttributeReleasePolicy());
         unchangeable.setAccessStrategy(new ChainingRegisteredServiceAccessStrategy());
         servicesManager.save(unchangeable);
-        val unchanged = casAdministrationTools.setServiceEnabled(unchangeable.getId(), false);
+        val unchanged = casAdministrationTools.setServiceEnabled(unchangeable.getId(), false, null);
         assertEquals("The access strategy of the application has no enabled flag", unchanged.reason());
         assertEquals(Boolean.TRUE, unchanged.enabled());
-        assertEquals("No registered service has this id", casAdministrationTools.setServiceEnabled(-1, false).reason());
+        assertEquals("No registered service has this id", casAdministrationTools.setServiceEnabled(-1, false, null).reason());
     }
 
     @Test
@@ -400,15 +483,58 @@ class CasMcpToolsTests extends BaseCasMcpTests {
     void verifySetLogLevel() {
         val logger = "org.apereo.cas.mcp.test." + StringUtils.remove(UUID.randomUUID().toString(), '-');
         assertNotNull(LoggerFactory.getLogger(logger));
-        val changed = casAdministrationTools.setLogLevel(logger, "debug");
+        val changed = casAdministrationTools.setLogLevel(logger, "debug", null);
         assertNull(changed.reason(), changed::toString);
         assertEquals("DEBUG", changed.level());
         assertNotNull(changed.previousLevel());
-        val reset = casAdministrationTools.setLogLevel(logger, null);
+        val reset = casAdministrationTools.setLogLevel(logger, null, null);
         assertEquals("DEBUG", reset.previousLevel(), reset::toString);
         assertEquals(changed.previousLevel(), reset.level());
-        assertEquals("The level is not supported: LOUD", casAdministrationTools.setLogLevel(logger, "LOUD").reason());
-        assertEquals("A logger name is required", casAdministrationTools.setLogLevel(" ", "INFO").reason());
+        assertEquals("The level is not supported: LOUD", casAdministrationTools.setLogLevel(logger, "LOUD", null).reason());
+        assertEquals("A logger name is required", casAdministrationTools.setLogLevel(" ", "INFO", null).reason());
+    }
+
+    @Test
+    @WithMockUser(roles = "MCP_OPERATOR")
+    void verifyWriteToolsAskForConfirmation() {
+        val logger = "org.apereo.cas.mcp.test." + StringUtils.remove(UUID.randomUUID().toString(), '-');
+        val exchange = mock(McpSyncServerExchange.class);
+        when(exchange.getClientCapabilities()).thenReturn(new McpSchema.ClientCapabilities(null, null, null,
+            new McpSchema.ClientCapabilities.Elicitation(new McpSchema.ClientCapabilities.Elicitation.Form(), null)));
+
+        when(exchange.createElicitation(any())).thenReturn(new McpSchema.ElicitResult(McpSchema.ElicitResult.Action.DECLINE, null));
+        val declined = assertThrows(CasMcpOperationNotConfirmedException.class, () -> casAdministrationTools.setLogLevel(logger, "DEBUG", exchange));
+        assertTrue(declined.getMessage().contains("decline"), declined::getMessage);
+        verify(exchange).createElicitation(argThat(request -> request.message().contains(logger) && request.message().contains("DEBUG")));
+        val audited = findAuditedOperation("loggerName", logger);
+        assertEquals(CasMcpOperation.Outcome.NOT_CONFIRMED, audited.outcome());
+        assertFalse(audited.arguments().containsKey("exchange"));
+
+        when(exchange.createElicitation(any())).thenReturn(new McpSchema.ElicitResult(McpSchema.ElicitResult.Action.ACCEPT,
+            Map.of(CasMcpConfirmationInterceptor.CONFIRM_FIELD, false)));
+        assertThrows(CasMcpOperationNotConfirmedException.class, () -> casAdministrationTools.setLogLevel(logger, "DEBUG", exchange));
+
+        when(exchange.createElicitation(any())).thenThrow(new IllegalStateException("Timed out"));
+        val failed = assertThrows(CasMcpOperationNotConfirmedException.class, () -> casAdministrationTools.setLogLevel(logger, "DEBUG", exchange));
+        assertTrue(failed.getMessage().contains("Timed out"), failed::getMessage);
+
+        doReturn(new McpSchema.ElicitResult(McpSchema.ElicitResult.Action.ACCEPT, Map.of(CasMcpConfirmationInterceptor.CONFIRM_FIELD, true)))
+            .when(exchange).createElicitation(any());
+        val changed = casAdministrationTools.setLogLevel(logger, "DEBUG", exchange);
+        assertEquals("DEBUG", changed.level(), changed::toString);
+        assertEquals(CasMcpOperation.Outcome.SUCCESS, findAuditedOperation("loggerName", logger).outcome());
+
+        val unsupported = mock(McpSyncServerExchange.class);
+        when(unsupported.getClientCapabilities()).thenReturn(new McpSchema.ClientCapabilities(null, null, null, null));
+        val reset = casAdministrationTools.setLogLevel(logger, null, unsupported);
+        assertEquals("DEBUG", reset.previousLevel(), reset::toString);
+        verify(unsupported, never()).createElicitation(any());
+        verify(unsupported).loggingNotification(argThat(notification -> notification.level() == McpSchema.LoggingLevel.WARNING
+            && notification.data().contains(logger)));
+
+        val request = JsonMapper.builder().build().writeValueAsString(new McpSchema.JSONRPCRequest(McpSchema.JSONRPC_VERSION,
+            McpSchema.METHOD_ELICITATION_CREATE, "1", new CasMcpConfirmationInterceptor.ConfirmationRequest("Go ahead?", Map.of("type", "object"), null)));
+        assertTrue(request.contains("\"mode\":\"form\"") && request.contains("\"requestedSchema\"") && !request.contains("_meta"), request);
     }
 
     @Test
@@ -423,10 +549,10 @@ class CasMcpToolsTests extends BaseCasMcpTests {
                 username, Map.of("mail", List.of("casuser@apereo.org")));
             decisions.add(consentRepository.storeConsentDecision(decision).getId());
         }
-        assertEquals(1, casConsentAdministrationTools.revokeConsentDecisions(username, decisions.getFirst()).revoked());
+        assertEquals(1, casConsentAdministrationTools.revokeConsentDecisions(username, decisions.getFirst(), null).revoked());
         assertEquals("No consent decision of the person has this id",
-            casConsentAdministrationTools.revokeConsentDecisions(username, decisions.getFirst()).reason());
-        assertEquals(1, casConsentAdministrationTools.revokeConsentDecisions(username, null).revoked());
+            casConsentAdministrationTools.revokeConsentDecisions(username, decisions.getFirst(), null).reason());
+        assertEquals(1, casConsentAdministrationTools.revokeConsentDecisions(username, null, null).revoked());
         assertEquals(0, casConsentTools.findConsentDecisions(username).count());
     }
 
@@ -439,8 +565,8 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         trustRecord.setRecordKey("record-key-" + username);
         mfaTrustEngine.save(trustRecord);
         assertEquals("No trusted device of the person has this id",
-            casTrustedDeviceAdministrationTools.removeTrustedDevices(username, trustRecord.getId() + 1).reason());
-        assertEquals(1, casTrustedDeviceAdministrationTools.removeTrustedDevices(username, trustRecord.getId()).removed());
+            casTrustedDeviceAdministrationTools.removeTrustedDevices(username, trustRecord.getId() + 1, null).reason());
+        assertEquals(1, casTrustedDeviceAdministrationTools.removeTrustedDevices(username, trustRecord.getId(), null).removed());
         verify(mfaTrustEngine).remove("record-key-" + username);
 
         val accountId = ThreadLocalRandom.current().nextLong(1, Integer.MAX_VALUE);
@@ -454,36 +580,217 @@ class CasMcpToolsTests extends BaseCasMcpTests {
             .registrationDate(ZonedDateTime.now(Clock.systemUTC()))
             .build());
         assertEquals("No one-time password device of the person has this id",
-            casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts(username, accountId + 1).reason());
-        assertEquals(1, casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts(username, accountId).removed());
+            casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts(username, accountId + 1, null).reason());
+        assertEquals(1, casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts(username, accountId, null).removed());
         verify(oneTimeTokenCredentialRepository).delete(accountId);
-        assertEquals(1, casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts(username, null).removed());
+        assertEquals(1, casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts(username, null, null).removed());
         verify(oneTimeTokenCredentialRepository).delete(username);
 
-        assertEquals(0, casWebAuthnAdministrationTools.removeWebAuthnDevices(username).removed());
+        assertEquals(0, casWebAuthnAdministrationTools.removeWebAuthnDevices(username, null).removed());
         verify(webAuthnCredentialRepository).removeAllRegistrations(username);
     }
 
     @Test
     @WithMockUser(roles = "MCP_OPERATOR")
     void verifyRevokeOAuthTokensRequiresCriteria() {
-        assertEquals("A username or a client id is required", casOAuthAdministrationTools.revokeOAuthTokens(null, null).reason());
-        val result = casOAuthAdministrationTools.revokeOAuthTokens("unknown-" + UUID.randomUUID(), null);
+        assertEquals("A username or a client id is required", casOAuthAdministrationTools.revokeOAuthTokens(null, null, null).reason());
+        val result = casOAuthAdministrationTools.revokeOAuthTokens("unknown-" + UUID.randomUUID(), null, null);
         assertEquals(0, result.accessTokens() + result.refreshTokens(), result::toString);
     }
 
     @Test
     @WithMockUser(roles = "MCP_ADMIN")
     void verifyWriteToolsRequireOperatorRole() {
-        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.revokeSessions("casuser", null));
-        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.releaseThrottledLogins("casuser", null));
-        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.setServiceEnabled(1, false));
-        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.setLogLevel("org.apereo.cas", "DEBUG"));
-        assertThrows(AccessDeniedException.class, () -> casConsentAdministrationTools.revokeConsentDecisions("casuser", null));
-        assertThrows(AccessDeniedException.class, () -> casTrustedDeviceAdministrationTools.removeTrustedDevices("casuser", null));
-        assertThrows(AccessDeniedException.class, () -> casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts("casuser", null));
-        assertThrows(AccessDeniedException.class, () -> casWebAuthnAdministrationTools.removeWebAuthnDevices("casuser"));
-        assertThrows(AccessDeniedException.class, () -> casOAuthAdministrationTools.revokeOAuthTokens("casuser", null));
+        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.revokeSessions("casuser", null, null, null));
+        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.releaseThrottledLogins("casuser", null, null));
+        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.setServiceEnabled(1, false, null));
+        assertThrows(AccessDeniedException.class, () -> casAdministrationTools.setLogLevel("org.apereo.cas", "DEBUG", null));
+        assertThrows(AccessDeniedException.class, () -> casConsentAdministrationTools.revokeConsentDecisions("casuser", null, null));
+        assertThrows(AccessDeniedException.class, () -> casTrustedDeviceAdministrationTools.removeTrustedDevices("casuser", null, null));
+        assertThrows(AccessDeniedException.class, () -> casOneTimeTokenAdministrationTools.removeOneTimeTokenAccounts("casuser", null, null));
+        assertThrows(AccessDeniedException.class, () -> casWebAuthnAdministrationTools.removeWebAuthnDevices("casuser", null));
+        assertThrows(AccessDeniedException.class, () -> casOAuthAdministrationTools.revokeOAuthTokens("casuser", null, null));
+        assertThrows(AccessDeniedException.class, () -> casOAuthAdministrationTools.rotateClientSecret("client", null, null, null));
+        assertThrows(AccessDeniedException.class, () -> casServiceAdministrationTools.saveServiceDefinition("{}", null));
+        assertThrows(AccessDeniedException.class, () -> casSamlIdPAdministrationTools.refreshSamlMetadata("https://sp.example.org", null, null));
+        assertThrows(AccessDeniedException.class, () -> casPasswordManagementAdministrationTools.unlockAccount("casuser", null));
+        assertThrows(AccessDeniedException.class, () -> casNotificationAdministrationTools.sendTestNotification("casuser",
+            CasNotificationAdministrationTools.NotificationChannel.EMAIL, "cas@example.org", null, null));
+    }
+
+    @Test
+    @WithMockUser(roles = "MCP_ADMIN")
+    void verifyExplainExpiration() {
+        val defaults = casTicketExpirationTools.explainExpiration(null);
+        assertNull(defaults.reason(), defaults::toString);
+        assertTrue(defaults.policies().stream().anyMatch(policy -> "TicketGrantingTicket".equals(policy.ticketType())), defaults::toString);
+        assertTrue(defaults.policies().stream().noneMatch(CasTicketExpirationTools.TicketExpirationPolicy::overriddenByApplication));
+
+        val serviceUrl = newServiceUrl();
+        val registeredService = newRegisteredService(serviceUrl, Map.of(), new ReturnAllAttributeReleasePolicy());
+        registeredService.setServiceTicketExpirationPolicy(new DefaultRegisteredServiceServiceTicketExpirationPolicy(5, "PT30S"));
+        servicesManager.save(registeredService);
+        val forService = casTicketExpirationTools.explainExpiration(String.valueOf(registeredService.getId()));
+        assertEquals(registeredService.getId(), Objects.requireNonNull(forService.registeredService()).id());
+        val serviceTicket = forService.policies().stream().filter(policy -> "ServiceTicket".equals(policy.ticketType())).findFirst().orElseThrow();
+        assertTrue(serviceTicket.overriddenByApplication(), serviceTicket::toString);
+        val ticketGrantingTicket = forService.policies().stream()
+            .filter(policy -> "TicketGrantingTicket".equals(policy.ticketType())).findFirst().orElseThrow();
+        assertFalse(ticketGrantingTicket.overriddenByApplication(), ticketGrantingTicket::toString);
+        assertFalse(ticketGrantingTicket.builder().isBlank());
+        assertEquals(30L, serviceTicket.timeToLiveSeconds());
+        assertEquals(forService.policies().size(), casTicketExpirationTools.explainExpiration(serviceUrl + "/app").policies().size());
+        assertNotNull(casTicketExpirationTools.explainExpiration("https://unknown-" + UUID.randomUUID() + ".example.org").reason());
+    }
+
+    @Test
+    @WithMockUser(roles = "MCP_ADMIN")
+    void verifyDescribeLoginFlow() {
+        val unknown = casWebflowTools.describeLoginFlow("unknown-" + UUID.randomUUID(), null);
+        assertNotNull(unknown.reason());
+        val login = casWebflowTools.describeLoginFlow(null, null);
+        if (login.startState() != null) {
+            assertFalse(Objects.requireNonNull(login.states()).isEmpty());
+            val start = casWebflowTools.describeLoginFlow("login", login.startState());
+            assertEquals(login.startState(), Objects.requireNonNull(start.details()).getFirst().id(), start::toString);
+            assertNotNull(casWebflowTools.describeLoginFlow("login", "^no-such-state$").reason());
+        } else {
+            assertNotNull(login.reason(), login::toString);
+        }
+    }
+
+    @Test
+    @WithMockUser(roles = "MCP_ADMIN")
+    void verifyPreviewValidationResponse() {
+        val serviceUrl = newServiceUrl();
+        servicesManager.save(newRegisteredService(serviceUrl, Map.of(), new ReturnAllAttributeReleasePolicy()));
+        val cas3 = casValidationTools.previewValidationResponse("casuser", serviceUrl, null);
+        assertTrue(cas3.allowed(), cas3::toString);
+        assertEquals("casuser", cas3.user());
+        assertEquals(List.of("casuser@apereo.org"), Objects.requireNonNull(cas3.attributes()).get("mail"));
+        assertNotNull(cas3.authenticationAttributes());
+        val cas1 = casValidationTools.previewValidationResponse("casuser", serviceUrl, CasValidationTools.ValidationProtocol.CAS1);
+        assertEquals("casuser", cas1.user());
+        assertNull(cas1.attributes());
+        val saml1 = casValidationTools.previewValidationResponse("casuser", serviceUrl, CasValidationTools.ValidationProtocol.SAML1);
+        assertFalse(saml1.allowed());
+        assertNotNull(saml1.reason());
+        val denied = newRegisteredService(newServiceUrl(), Map.of("memberOf", Set.of("nobody")), new ReturnAllAttributeReleasePolicy());
+        servicesManager.save(denied);
+        assertFalse(casValidationTools.previewValidationResponse("casuser", denied.getServiceId().replace(".*", "/app"), null).allowed());
+        assertFalse(casValidationTools.previewValidationResponse("casuser", "https://unknown-" + UUID.randomUUID() + ".org", null).allowed());
+    }
+
+    @Test
+    @WithMockUser(roles = {"MCP_ADMIN", "MCP_OPERATOR"})
+    void verifySaveServiceDefinition() {
+        val service = new OidcRegisteredService();
+        service.setId(ThreadLocalRandom.current().nextLong(1, Integer.MAX_VALUE));
+        service.setName("MCP-OIDC-" + service.getId());
+        service.setServiceId("^https://oidc-" + service.getId() + ".example.org/.*");
+        service.setClientId("client-" + service.getId());
+        service.setClientSecret("mcp-oidc-secret-value");
+        servicesManager.save(service);
+
+        val redacted = Objects.requireNonNull(casServiceManagementTools.findService(service.getId()));
+        assertFalse(redacted.contains("mcp-oidc-secret-value"));
+        val edited = redacted.replace(service.getName(), service.getName() + "-Edited");
+        val saved = casServiceAdministrationTools.saveServiceDefinition(edited, null);
+        assertTrue(saved.saved(), saved::toString);
+        assertFalse(saved.created());
+        val reloaded = (OidcRegisteredService) servicesManager.findServiceBy(service.getId());
+        assertEquals(service.getName() + "-Edited", reloaded.getName());
+        assertEquals("mcp-oidc-secret-value", reloaded.getClientSecrets().getFirst().getValue());
+
+        val newId = ThreadLocalRandom.current().nextLong(Integer.MAX_VALUE, Long.MAX_VALUE);
+        val created = casServiceAdministrationTools.saveServiceDefinition("""
+            {"@class": "org.apereo.cas.services.CasRegisteredService", "serviceId": "^https://new-%s.example.org/.*", "name": "MCP-New", "id": %s}
+            """.formatted(newId, newId), null);
+        assertTrue(created.saved(), created::toString);
+        assertTrue(created.created());
+        assertNotNull(servicesManager.findServiceBy(newId));
+
+        val orphan = casServiceAdministrationTools.saveServiceDefinition(redacted.replace("\"id\":" + service.getId(), "\"id\":" + (newId - 1)), null);
+        assertFalse(orphan.saved(), orphan::toString);
+        assertFalse(casServiceAdministrationTools.saveServiceDefinition("not json", null).saved());
+        assertFalse(casServiceAdministrationTools.saveServiceDefinition("""
+            {"@class": "org.apereo.cas.services.CasRegisteredService", "serviceId": "[", "name": "MCP-Bad", "id": 1}
+            """, null).saved());
+    }
+
+    @Test
+    void verifyServiceHistory() {
+        val current = newRegisteredService(newServiceUrl(), Map.of(), new ReturnAllAttributeReleasePolicy());
+        current.setName("MCP-History-Current");
+        servicesManager.save(current);
+        val older = newRegisteredService(newServiceUrl(), Map.of(), new ReturnAllAttributeReleasePolicy());
+        older.setId(current.getId());
+        older.setName("MCP-History-Older");
+        older.setServiceId(current.getServiceId());
+        val repository = mock(EntityHistoryRepository.class);
+        when(repository.getHistory(any())).thenReturn(List.of(
+            new HistoricalEntity(current, "2.0", LocalDateTime.now(ZoneOffset.UTC), "casadmin"),
+            new HistoricalEntity(older, "1.0", LocalDateTime.now(ZoneOffset.UTC).minusDays(1), "casadmin")));
+        val beanFactory = new StaticListableBeanFactory();
+        beanFactory.addBean("objectVersionRepository", repository);
+        val tools = new CasServiceHistoryTools(beanFactory.getBeanProvider(EntityHistoryRepository.class), servicesManager,
+            new CasServiceManagementTools.RegisteredServiceParser(applicationContext));
+
+        val history = tools.findServiceHistory(current.getId(), null);
+        assertEquals(2, history.count());
+        assertEquals("2.0", history.versions().getFirst().version());
+        assertTrue(history.versions().getFirst().changedProperties().contains("name"), history::toString);
+        assertTrue(history.versions().getLast().changedProperties().isEmpty());
+
+        val diff = tools.diffServiceVersions(current.getId(), "1.0", "2.0");
+        val name = diff.changes().stream().filter(change -> "name".equals(change.property())).findFirst().orElseThrow();
+        assertEquals(CasServiceHistoryTools.ChangeKind.CHANGED, name.kind());
+        assertEquals("MCP-History-Older", name.oldValue());
+        assertEquals("MCP-History-Current", name.newValue());
+        assertTrue(tools.diffServiceVersions(current.getId(), "2.0", null).changes().isEmpty());
+        assertNotNull(tools.diffServiceVersions(current.getId(), "9.0", null).reason());
+        assertNotNull(tools.findServiceHistory(Long.MAX_VALUE, null).reason());
+    }
+
+    @Test
+    @WithMockUser(roles = {"MCP_ADMIN", "MCP_OPERATOR"})
+    void verifyToolsWithoutTheirBackingServices() throws Exception {
+        assertEquals("Service history is not configured", casServiceHistoryTools.findServiceHistory(1, null).reason());
+        assertEquals("Service history is not configured", casServiceHistoryTools.diffServiceVersions(1, "1.0", null).reason());
+        assertEquals("No geolocation service is configured", casGeoLocationTools.geolocateAddress("192.0.2.10").reason());
+        assertEquals("A username or a client id is required", casOAuthTools.findOAuthTokens(null, " ").reason());
+        assertEquals("Password management is not configured", casPasswordManagementTools.findAccountStatus("casuser").reason());
+        assertEquals("Password management is not configured", casPasswordManagementAdministrationTools.unlockAccount("casuser", null).reason());
+        assertEquals("OpenID Federation is not configured", casOidcFederationTools.resolveOidcTrustChain("https://rp.example.org").reason());
+        assertEquals("Verifiable credential issuance is not configured",
+            casVerifiableCredentialTools.findVerifiableCredentialStatus("casuser").reason());
+        assertEquals("No group system is configured", casGroupMembershipTools.findGroupMemberships("casuser").reason());
+        assertEquals("Heimdall is not configured", casHeimdallTools.checkAuthorization("casuser", "API", "GET", "/api", null, null, null).reason());
+        val unknownEntityId = "https://sp-" + UUID.randomUUID() + ".example.org";
+        assertEquals("No SAML2 service provider registration matches " + unknownEntityId,
+            casSamlIdPAdministrationTools.refreshSamlMetadata(unknownEntityId, null, null).reason());
+        val notification = casNotificationAdministrationTools.sendTestNotification("casuser",
+            CasNotificationAdministrationTools.NotificationChannel.EMAIL, "cas@example.org", null, null);
+        assertFalse(notification.sent(), notification::toString);
+        assertNotNull(notification.reason(), notification::toString);
+
+        val serviceUrl = newServiceUrl();
+        servicesManager.save(newRegisteredService(serviceUrl, Map.of(), new ReturnAllAttributeReleasePolicy()));
+        assertEquals("JWT service tickets are not configured", casJwtTokenTools.decodeJwtTicket("a.b.c", serviceUrl, null).reason());
+        assertTrue(casJwtTokenTools.decodeJwtTicket("a.b.c", "https://unknown-" + UUID.randomUUID() + ".org", null).reason().startsWith("No registered service"));
+
+        assertNotNull(casX509Tools.inspectCertificate("not a certificate").reason());
+        assertNotNull(casX509Tools.inspectCertificate("-----BEGIN PRIVATE KEY-----").reason());
+        val pem = new ClassPathResource("mcp-x509-client.pem").getContentAsString(StandardCharsets.UTF_8);
+        val inspection = casX509Tools.inspectCertificate(pem);
+        assertEquals("X.509 authentication is not configured", inspection.reason());
+        val certificate = inspection.certificates().getFirst();
+        assertTrue(certificate.subject().contains("CN=casuser"), certificate::toString);
+        assertEquals("1234abcd", certificate.serialNumber());
+        assertTrue(certificate.subjectAlternativeNames().contains("1:casuser@apereo.org"), certificate::toString);
+        assertEquals(List.of("digitalSignature", "keyEncipherment"), certificate.keyUsages());
+        assertFalse(certificate.certificateAuthority());
+        assertNotNull(certificate.sha256Fingerprint());
     }
 
     @Test
@@ -500,7 +807,7 @@ class CasMcpToolsTests extends BaseCasMcpTests {
                 && "CasFeatureModule.AI.mcp-consent.enabled".equals(group.property())), deployment::toString);
         assertTrue(deployment.mcpToolGroups().stream()
             .anyMatch(group -> "mcp-write".equals(group.feature()) && group.active()), deployment::toString);
-        assertEquals(15, deployment.mcpToolGroups().size());
+        assertEquals(23, deployment.mcpToolGroups().size());
     }
 
     @Test
@@ -1356,6 +1663,20 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         assertThrows(AccessDeniedException.class, () -> casServiceResources.describeService("1"));
         assertThrows(AccessDeniedException.class, () -> casServiceResources.completeServiceId("1"));
         assertThrows(AccessDeniedException.class, () -> casSettingResources.completeSettingName("cas.server"));
+        assertThrows(AccessDeniedException.class, () -> casTicketExpirationTools.explainExpiration(null));
+        assertThrows(AccessDeniedException.class, () -> casWebflowTools.describeLoginFlow(null, null));
+        assertThrows(AccessDeniedException.class, () -> casValidationTools.previewValidationResponse("casuser", "https://mcp.example.org", null));
+        assertThrows(AccessDeniedException.class, () -> casGeoLocationTools.geolocateAddress("192.0.2.10"));
+        assertThrows(AccessDeniedException.class, () -> casOAuthTools.findOAuthTokens("casuser", null));
+        assertThrows(AccessDeniedException.class, () -> casServiceHistoryTools.findServiceHistory(1, null));
+        assertThrows(AccessDeniedException.class, () -> casServiceHistoryTools.diffServiceVersions(1, "1.0", null));
+        assertThrows(AccessDeniedException.class, () -> casPasswordManagementTools.findAccountStatus("casuser"));
+        assertThrows(AccessDeniedException.class, () -> casX509Tools.inspectCertificate("none"));
+        assertThrows(AccessDeniedException.class, () -> casJwtTokenTools.decodeJwtTicket("none", "https://mcp.example.org", null));
+        assertThrows(AccessDeniedException.class, () -> casHeimdallTools.checkAuthorization("casuser", "API", "GET", "/api", null, null, null));
+        assertThrows(AccessDeniedException.class, () -> casOidcFederationTools.resolveOidcTrustChain("https://rp.example.org"));
+        assertThrows(AccessDeniedException.class, () -> casVerifiableCredentialTools.findVerifiableCredentialStatus("casuser"));
+        assertThrows(AccessDeniedException.class, () -> casGroupMembershipTools.findGroupMemberships("casuser"));
     }
 
     @Test

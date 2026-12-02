@@ -351,7 +351,7 @@ async function initializeClusterTopologyOperations() {
             refreshClusterDiscovery();
         }
     });
-    refreshActiveClusterTab();
-    PalantirPolling.every("cluster", refreshActiveClusterTab,
+    const refreshCluster = PalantirPolling.every("cluster", refreshActiveClusterTab,
         {tab: Tabs.CLUSTER, status: "#cluster-topology-tab, #cluster-discovery-tab"});
+    refreshCluster();
 }

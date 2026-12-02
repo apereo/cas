@@ -1128,6 +1128,7 @@ async function initializeMultifactorOperations() {
                 button: "#mfaDevicesButton",
                 label: `Looking up the devices of ${username}`,
                 failure: `The devices of ${username} could not be read`,
+                showing: () => $("#mfaDevicesCards").data("searched") ? `the devices of ${$("#mfaDevicesCards").data("searched")}` : null,
                 request: () => $.get(`${CasActuatorEndpoints.mfaDevices()}/${encodeURIComponent(username)}`)
             });
             if (answered) {
@@ -1213,6 +1214,8 @@ async function initializeTrustedMultifactorOperations() {
         }
     });
 
+    let mfaTrustedDevicesShown = null;
+
     $("#mfaTrustedDevicesButton").off().on("click", async () => {
         if (CasActuatorEndpoints.multifactorTrustedDevices()) {
             const username = $("#mfaTrustedUsername").val();
@@ -1222,6 +1225,7 @@ async function initializeTrustedMultifactorOperations() {
                 button: "#mfaTrustedDevicesButton",
                 label: `Looking up the trusted devices of ${username}`,
                 failure: `The trusted devices of ${username} could not be read`,
+                showing: () => mfaTrustedDevicesShown ? `the trusted devices of ${mfaTrustedDevicesShown}` : null,
                 request: () => $.get(`${CasActuatorEndpoints.multifactorTrustedDevices()}/${encodeURIComponent(username)}`)
             });
             if (answered) {
@@ -1240,6 +1244,7 @@ async function initializeTrustedMultifactorOperations() {
                     });
                 }
                 mfaTrustedDevicesTable.draw();
+                mfaTrustedDevicesShown = username;
             }
         }
     });

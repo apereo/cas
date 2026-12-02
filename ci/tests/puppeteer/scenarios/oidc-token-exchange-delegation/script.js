@@ -31,6 +31,13 @@ async function exchangeToken(subjectToken, subjectTokenType, toType, actorToken,
             assert(payload.data.issued_token_type === requestedTokenType);
             assert(payload.data.scope === "openid");
             break;
+        case "id_token":
+            assert(payload.data.access_token !== undefined);
+            assert(payload.data.token_type === "N_A");
+            assert(payload.data.expires_in !== undefined);
+            assert(payload.data.id_token === undefined);
+            assert(payload.data.issued_token_type === requestedTokenType);
+            break;
         }
         if (toType === "jwt") {
             const jwt = payload.data.access_token;
@@ -54,7 +61,7 @@ async function exchangeToken(subjectToken, subjectTokenType, toType, actorToken,
             });
         }
         if (toType === "id_token") {
-            const decoded = await cas.decodeJwt(payload.data.id_token);
+            const decoded = await cas.decodeJwt(payload.data.access_token);
             assert(decoded.act.sub === "client");
         }
     }, (error) => {

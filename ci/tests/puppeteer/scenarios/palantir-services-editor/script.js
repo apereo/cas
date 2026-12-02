@@ -997,10 +997,20 @@ async function verifyAdditionalPolicyTypesRoundTrip(page) {
             "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
             allowedTokenTypes: ["java.util.HashSet", ["urn:ietf:params:oauth:token-type:access_token"]],
             allowedActorTokenTypes: ["java.util.HashSet", ["urn:ietf:params:oauth:token-type:jwt"]],
+            allowedSubjectClientIds: ["java.util.HashSet", ["subject-client"]],
+            allowedActorClientIds: ["java.util.HashSet", ["actor-client"]],
+            requireActorToken: true,
+            allowRefreshTokenSubject: true,
+            maxTimeToLive: "PT5M",
             requiredActorTokenAttributes: {"@class": "java.util.HashMap", scope: ["java.util.ArrayList", ["admin"]]}
         }
     });
     const exchange = outcome.definition.tokenExchangePolicy;
+    assert(JSON.stringify(exchange.allowedSubjectClientIds).includes("subject-client"));
+    assert(JSON.stringify(exchange.allowedActorClientIds).includes("actor-client"));
+    assert(exchange.requireActorToken === true);
+    assert(exchange.allowRefreshTokenSubject === true);
+    assert(exchange.maxTimeToLive === "PT5M");
     assert(JSON.stringify(exchange.allowedTokenTypes).includes("access_token"));
     assert(JSON.stringify(exchange.allowedActorTokenTypes).includes("token-type:jwt"));
     assert(JSON.stringify(exchange.requiredActorTokenAttributes).includes("admin"));

@@ -2,6 +2,7 @@ package org.apereo.cas.support.oauth.services;
 
 import module java.base;
 import org.apereo.cas.authentication.Authentication;
+import org.apereo.cas.configuration.support.DurationCapable;
 import org.apereo.cas.configuration.support.RegularExpressionCapable;
 import org.apereo.cas.services.RegisteredService;
 import org.apereo.cas.util.RegexUtils;
@@ -16,6 +17,8 @@ import lombok.ToString;
 import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
+import org.apache.commons.lang3.StringUtils;
+import org.jspecify.annotations.Nullable;
 
 /**
  * This is {@link DefaultRegisteredServiceOAuthTokenExchangePolicy}.
@@ -52,14 +55,24 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
     @RegularExpressionCapable
     private Map<String, List<String>> requiredActorTokenAttributes;
 
+    @RegularExpressionCapable
+    private Set<String> allowedSubjectClientIds;
+
+    @RegularExpressionCapable
+    private Set<String> allowedActorClientIds;
+
+    private boolean requireActorToken;
+
+    private boolean allowRefreshTokenSubject;
+
+    @DurationCapable
+    private @Nullable String maxTimeToLive;
+
     @Override
     public boolean isTokenExchangeAllowed(final RegisteredService registeredService, final Set<String> resources,
                                           final Set<String> audience, final String requestedType) {
-        val resourceAllowed = allowedResources == null
-            || (!resources.isEmpty() && RegisteredServiceOAuthResourceMatcher.areResourcesAllowed(allowedResources, resources));
-        val audienceAllowed = allowedAudience == null || allowedAudience.stream().anyMatch(aud -> RegexUtils.findFirst(aud, audience).isPresent());
-        val tokenTypeAllowed = allowedTokenTypes == null || allowedTokenTypes.stream().anyMatch(type -> RegexUtils.find(type, requestedType));
-        val allowedExchange = resourceAllowed && audienceAllowed && tokenTypeAllowed;
+        val tokenTypeAllowed = allowedTokenTypes == null || allowedTokenTypes.stream().anyMatch(type -> matches(type, requestedType));
+        val allowedExchange = isTargetAllowed(resources, audience) && tokenTypeAllowed;
         if (!allowedExchange) {
             LOGGER.warn("Token exchange is not allowed for service [{}] for resource [{}], audience [{}] or requested token type[{}]",
                 registeredService.getName(), resources, audience, requestedType);
@@ -68,8 +81,22 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
     }
 
     @Override
+    public boolean isTargetAllowed(final Set<String> resources, final Set<String> audience) {
+        val resourceAllowed = allowedResources == null
+            || (!resources.isEmpty() && RegisteredServiceOAuthResourceMatcher.areResourcesAllowed(allowedResources, resources));
+        val audienceAllowed = allowedAudience == null || (!audience.isEmpty()
+            && audience.stream().allMatch(aud -> allowedAudience.stream().anyMatch(pattern -> matches(pattern, aud))));
+        return resourceAllowed && audienceAllowed;
+    }
+
+    @Override
+    public boolean isActorTokenTypeAllowed(final String actorTokenType) {
+        return allowedActorTokenTypes == null || allowedActorTokenTypes.stream().anyMatch(type -> matches(type, actorTokenType));
+    }
+
+    @Override
     public boolean canSubjectTokenActAs(final Authentication subject, final Authentication actor, final String actorTokenType) {
-        val actorTokenTypeAllowed = allowedActorTokenTypes == null || allowedActorTokenTypes.stream().anyMatch(type -> RegexUtils.find(type, actorTokenType));
+        val actorTokenTypeAllowed = isActorTokenTypeAllowed(actorTokenType);
 
         val availableAttributes = new HashMap<>(actor.getAttributes());
         availableAttributes.putAll(actor.getPrincipal().getAttributes());
@@ -80,8 +107,62 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
             .allMatch(entry -> {
                 val requiredAttributeValues = entry.getValue();
                 val actorAttributeValues = availableAttributes.get(entry.getKey());
-                return actorAttributeValues != null && requiredAttributeValues.stream().allMatch(value -> RegexUtils.findFirst(value, actorAttributeValues).isPresent());
+                return actorAttributeValues != null && requiredAttributeValues.stream()
+                    .allMatch(pattern -> actorAttributeValues.stream().anyMatch(value -> matches(pattern, Objects.toString(value, null))));
             });
         return actorTokenTypeAllowed && actorTokenAllowed;
+    }
+
+    /**
+     * Whether the client may exchange tokens issued to another client: the client id must match one of
+     * {@link #allowedSubjectClientIds} in full, case-sensitively.
+     *
+     * @param subjectClientId the client the subject token was issued to
+     * @return true/false
+     */
+    @Override
+    public boolean isSubjectClientAllowed(final String subjectClientId) {
+        return allowedSubjectClientIds != null
+            && RegisteredServiceOAuthResourceMatcher.isResourceAllowed(allowedSubjectClientIds, subjectClientId);
+    }
+
+    /**
+     * Whether the client may present actor tokens issued to another client: the client id must match one of
+     * {@link #allowedActorClientIds} in full, case-sensitively.
+     *
+     * @param actorClientId the client the actor token was issued to
+     * @return true/false
+     */
+    @Override
+    public boolean isActorClientAllowed(final String actorClientId) {
+        return allowedActorClientIds != null
+            && RegisteredServiceOAuthResourceMatcher.isResourceAllowed(allowedActorClientIds, actorClientId);
+    }
+
+    /**
+     * Whether the value matches the pattern in full, ignoring case. A pattern that matched any part of the value would let
+     * {@code https://api\\.example\\.org} allow {@code https://api.example.org.evil.com}.
+     *
+     * @param pattern the pattern
+     * @param value   the value
+     * @return true/false
+     */
+    private static boolean matches(final String pattern, @Nullable final String value) {
+        return StringUtils.isNotBlank(value) && RegexUtils.matches(RegexUtils.createPattern(pattern), value);
+    }
+
+    @Override
+    public boolean definesAllowedAudience() {
+        return allowedAudience != null;
+    }
+
+    @Override
+    public boolean requiresActorToken() {
+        return requireActorToken;
+    }
+
+    @Override
+    public boolean allowsRefreshTokenSubject() {
+        return allowRefreshTokenSubject;
     }
 }

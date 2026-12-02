@@ -868,7 +868,8 @@ function casServerArtifactForInstance() {
 function nativeFeatureModulesForInstance() {
   jq -r --argjson variation "${element:-[]}" --arg instance "instance$1" '
     [(.properties // [])[], (.[$instance].properties // [])[], $variation[]]
-    | map(select(test("^--CasFeatureModule\\.[A-Za-z0-9_.-]+=(true|false)$"))) | join(",")' "${config}"
+    | map(select(test("^--CasFeatureModule\\.[A-Za-z0-9_.-]+=(true|false)$")
+        or startswith("--spring.cloud.gcp.pubsub.emulator-host="))) | join(",")' "${config}"
 }
 
 function dockerImageNameForInstance() {

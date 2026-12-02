@@ -61,7 +61,13 @@ user is already signed in and thus proceed with a direct back-channel token exch
 A [token exchange request](OAuth-ProtocolFlow-TokenExchange.html) requires the following:
 
 - The client application must be configured to support the `urn:ietf:params:oauth:grant-type:token-exchange` grant type.
-- The token exchange policy for the client application must allow the `urn:openid:params:token-type:device-secret` token type.
+- The client application must bypass the approval prompt. CAS keeps no record of the end-user's consent, so an
+  application that asks for consent cannot receive tokens without the end-user, and its token exchange requests are
+  refused with `interaction_required`; the application must then send the end-user through the authorization endpoint.
+- The token exchange policy for the client application must list, in `allowedSubjectClientIds`, the client ids of the
+  applications whose ID tokens it may use to sign in the end-user. When the policy defines `allowedActorTokenTypes`,
+  it must include `urn:openid:params:token-type:device-secret`. The policy must not set `requireActorToken`: the device
+  secret is no actor.
 
 ```json
 {
@@ -72,23 +78,40 @@ A [token exchange request](OAuth-ProtocolFlow-TokenExchange.html) requires the f
   "name": "OIDC",
   "id": 1,
   "scopes" : [ "java.util.HashSet", [ "openid", "email", "profile", "device_sso" ] ],
+  "bypassApprovalPrompt": true,
+  "generateRefreshToken": true,
   "supportedGrantTypes": [ "java.util.HashSet", 
-    [ "authorization_code", "urn:ietf:params:oauth:grant-type:token-exchange" ] ],
+    [ "authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:token-exchange" ] ],
   "tokenExchangePolicy": {
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
     "allowedTokenTypes": [ "java.util.HashSet", [
-      "urn:openid:params:token-type:device-secret",
       "urn:ietf:params:oauth:token-type:access_token",
       "urn:ietf:params:oauth:token-type:id_token"
-    ] ]
+    ] ],
+    "allowedSubjectClientIds": [ "java.util.HashSet", [ "..." ] ]
   }
 }
 ```
 
 When making the request,
 
+- The `audience` request parameter should be set to the issuer of CAS, as the specification asks. It names the purview of
+  CAS rather than a recipient, so the issued tokens keep the audience they would have without it.
 - The `subject_token` request parameter must be set to the ID token obtained.
 - The `subject_token_type` request parameter must be set to `urn:ietf:params:oauth:token-type:id_token`.
 - The `actor_token` request parameter must be set to the `device_secret` obtained.
 - The `actor_token_type` request parameter must be set to `urn:openid:params:token-type:device-secret`.
 - The `requested_token_type` request parameter must be set to `urn:ietf:params:oauth:token-type:access_token` or `urn:ietf:params:oauth:token-type:id_token`.
+
+An ID token is only accepted as the `subject_token` along with the `device_secret` it is bound to, and the single sign-on
+session it names must still be valid. A token exchange request that presents an ID token without its device secret is
+refused with `invalid_request`. A device secret that does not match the ID token, or a single sign-on session that has
+ended, is refused with `invalid_grant`. The device secret proves the ID token; it names no actor, so the issued tokens
+carry no `act` claim.
+
+Tokens issued by the exchange belong to that single sign-on session. An exchange for an access token also returns an ID
+token for the client application when the `openid` scope is granted, and a refresh token when the application is
+configured to receive refresh tokens; the refresh token ends with the single sign-on session, and lives no longer than
+the `maxTimeToLive` of the token exchange policy, when the policy defines one. A requested ID token is
+returned in `access_token`, with the token type `N_A`, as the [token exchange](OAuth-ProtocolFlow-TokenExchange.html)
+describes.

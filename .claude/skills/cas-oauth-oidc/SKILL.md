@@ -1,6 +1,6 @@
 ---
 name: cas-oauth-oidc
-description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoint error mapping, RFC 8707 resource indicators, discovery metadata, DPoP (RFC 9449) and certificate-bound tokens (RFC 8705), client ID metadata documents, device user code approval, request objects and their keys, client registration, authorization response modes (fragment encoding), OIDC logout. Use when touching support/cas-server-support-oauth* or support/cas-server-support-oidc* outside verifiable credentials and federation; for client authentication, access-token-protected endpoints, the authenticated profile and the login handshake, use cas-oauth-oidc-authentication; for OpenID Federation, cas-oidc-federation; for unsigned JWTs, cas-jwt."
+description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoint error mapping, RFC 8707 resource indicators, discovery metadata, DPoP (RFC 9449) and certificate-bound tokens (RFC 8705), client ID metadata documents, device user code approval, request objects and their keys, client registration, authorization response modes (fragment encoding), OIDC logout, token exchange (JWT subjects, native SSO). Use when touching support/cas-server-support-oauth* or support/cas-server-support-oidc* outside verifiable credentials and federation; for client authentication, access-token-protected endpoints, the authenticated profile and the login handshake, use cas-oauth-oidc-authentication; for OpenID Federation, cas-oidc-federation; for unsigned JWTs, cas-jwt."
 ---
 
 
@@ -45,6 +45,115 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
 - The login round-trip does not lose request parameters: after `callbackAuthorize`, the callback restores the saved original
   `/authorize` URL with every value; the callback URL's own parameters only feed the login flow.
 
+## Token exchange (RFC 8693)
+
+- Subject and actor tokens of the `access_token` and `jwt` types go through `OAuth20Utils.resolveAccessToken`: an opaque id
+  or a CAS JWT, verified by `OAuth20JwtAccessTokenDecodableCipher` with the keys of the service its header names
+  (`RegisteredServiceCipherExecutor.CUSTOM_HEADER_REGISTERED_SERVICE_ID`, OIDC signs JWT access tokens that way), then
+  its `jti` loaded from the registry. The registry token is the subject (principal, scopes, client, TGT); never read
+  `sub`/`iss` claims or call `unpack(Optional.empty(), ...)` for tokens CAS issued, which only tries the default keys.
+  Service JWT keys may be symmetric secrets the client holds, so claims verified with them prove nothing.
+- An ID token is a subject only for native SSO and only with the device-secret actor
+  (`OidcTokenExchangeGrantTypeTokenRequestValidator.ensureDeviceSecretActorToken`, called by the validator and the OIDC
+  extractor; `invalid_request`). `BaseTokenSigningAndEncryptionService.decode` checks no `exp` or `aud`. The OIDC
+  extractor builds the ID token's user with `buildIdTokenUserProfile`: the subject and the claims other than protocol ones
+  (`aud`, `exp`, `sid`, `sid_ref`, `ds_hash`...), never the client profile of the request.
+- The exchanged token carries the subject's ticket-granting ticket (`TokenExchangeRequest.ticketGrantingTicket`; native
+  SSO: the session of `sid_ref`) and `OAuth20DefaultTokenGenerator.limitExpirationToSubjectToken` caps its lifetime at
+  the subject's; keep both when changing the exchange path.
+- Who may exchange whose tokens is the requester's policy: a client always exchanges its own tokens, others' only when
+  `allowedSubjectClientIds` lists their client ids (full, case-sensitive match; `verifySubjectClient`, `invalid_request`).
+  Actors follow the same rule with `allowedActorClientIds`: the validator resolves the actor (`extractActorClientId`;
+  OIDC: an ID token verified with its client's keys; the native SSO device secret names no client) and refuses another
+  client's actor in `verifyActorClient`. Keep the two lists named alike.
+  Without `allowedAudience`, an `audience` must be a registered client id (`isRegisteredAudience`; OIDC adds its issuer,
+  which native SSO sends), else `invalid_target`. Native SSO is cross-client, so the second app's policy lists the first.
+  Both policy fields are also Palantir wizard fields (`palantir-services-wizard-oauth.js`, suggestions, and the
+  `palantir-services-editor` round trip).
+- A refused actor refuses the exchange (never issue without it), and `OAuth20DefaultTokenGenerator.determineActor` keeps
+  the subject token's `act`, nesting it under a new actor (RFC 8693 section 4.1).
+- The exchanged token goes through `bindProofOfPossession` like other grants, and the validator's `verifyTokenBinding`
+  makes a DPoP-bound subject or actor token need a proof with its key (`invalid_dpop_proof`) and a certificate-bound one
+  the client's certificate digest on the profile (`invalid_request`).
+- Native SSO (Native SSO for Mobile Apps draft 07, section 4): the OIDC extractor's `extractRequest` drops an
+  `audience` that is the issuer and asks for a refresh token when the application generates them (the generator issues
+  it with the exchanged scopes, in the subject's session); the response adds `id_token` with `openid`
+  (`OAuth20AccessTokenResponseResult.subjectTokenType`). The device secret is a proof, not an actor:
+  `verifyDeviceSecret` checks `isActorTokenTypeAllowed`, the `ds_hash` (`MessageDigest.isEqual`) and the session, and
+  the exchange has no `act`. The OIDC validator's `ensureConsentIsNotRequired` answers `interaction_required`
+  (`OAuth20InteractionRequiredException`, mapped by the token endpoint) unless the approval prompt is bypassed.
+- Token exchange resolves each token, application, ID token and native SSO session once per request through
+  `OAuth20TokenExchangeResolution` (oauth-core-api): the validator `begin`s it, the extractor reads through it and `end`s
+  it in a `finally`, keyed by what the request presented (`accessToken`, `registeredService`, `resolve(kind, key, ...)`;
+  OIDC: `OidcTokenExchangeGrantTypeTokenRequestValidator.verifyIdToken`, `locateTicketGrantingTicket(request, claims)`).
+  New lookups on the exchange path go through it, not straight to the registry or the services manager.
+- A token exchanged by another client than the subject's is issued for the requester's service
+  (`AuthenticationBuilder.buildService`), as other grants do; only a same-client exchange keeps the subject's service.
+- An exchanged access token is built by `OAuth20DefaultTokenGenerator.exchangeTokenForAccessToken`, not
+  `createAccessToken`: it records `TOKEN_EXCHANGE` and response type `NONE`, keeps only how the user signed in
+  (`keepUserAuthentication`: date, `authenticationMethod`, handlers, `credentialType`, the MFA context attributes; from
+  the session, else the subject token) and runs the customizers through `customizeAccessToken`. Never copy the subject's
+  authentication attributes wholesale: scope, DPoP/`cnf`, `act` and claims belong to the subject's request.
+- An access token created for response type `id_token` (implicit `id_token`, the ID-token token exchange) only carries
+  what the ID token is built from: the generator never stores it (`isAccessTokenStored`), and
+  `OAuth20DefaultAccessTokenFactory` neither tracks it under the session nor applies `maxActiveTokens` to it. It keeps
+  its session reference: the ID token's `jti`, `sid` and `auth_time` come from the session.
+- Revoke OAuth tokens with `OAuth20Utils.revokeToken(registry, id)`, never a bare `deleteTicket`: it takes a refresh
+  token's access tokens and, recursively, the tokens exchanged from a token, which the generator records under the
+  subject (`getExchangedTokensTicketId`, `EXCHANGED_TOKENS`, a transient ticket expiring with the latest recorded token).
+  The revocation endpoint, code replay and the token management endpoint use it. Such index records are created
+  without a service: a transient ticket is a `ServiceAwareTicket`, and `ticketRegistry.countTicketsFor(service)` (the
+  `maxActiveTokens` check) would count one that names the application.
+- Token exchange policy `requireActorToken` (interface `requiresActorToken()`, deliberately not a bean getter so Jackson
+  adds no property) is checked in the validator; the native SSO device secret does not satisfy it. `maxTimeToLive` is
+  applied by the generator's `limitExpirationToTokenExchangePolicy` to exchanged access tokens and, in
+  `generateRefreshToken` for the token exchange grant, to the native SSO refresh token, through the same
+  `limitExpiration` as the subject cap; exchanged ID tokens follow the access token.
+- Refresh tokens in token exchange (RFC 8693 section 3). As subject: only the client's own, only with the requester's
+  `allowRefreshTokenSubject` (`allowsRefreshTokenSubject()`, not a bean getter; `verifyRefreshTokenSubject` runs before
+  `verifySubjectClient`, so `allowedSubjectClientIds` never extends to them); resolved by
+  `OAuth20Utils.resolveRefreshToken` (JWT decoded as the refresh grant does) through `OAuth20TokenExchangeResolution`.
+  The exchange path takes the subject as `OAuth20Token` (`determineActor`, `keepUserAuthentication`, the scope filter's
+  five-argument `filter`). The access token factory copies `authorization_details` from the token it is given
+  (`OAuth20Utils.getAuthorizationDetails`: codes and refresh tokens), so `exchangeTokenForAccessToken` clears them on
+  the exchanged token: exchanged tokens carry none. As issued token: `isIssuableTokenType` needs `generateRefreshToken` and the refresh grant;
+  `exchangeTokenForRefreshToken` builds it like an exchanged access token (`buildExchangedAuthentication`), with the
+  targets as audience and both caps, refuses a stateless registry (compact tickets drop `act`), and the response is the
+  RFC shape (`buildRefreshTokenResponseModelForTokenExchange`: `access_token`, `N_A`, no `refresh_token` member). Such a
+  refresh token is recognized by its authentication's `grant_type` (token exchange), which rotation hands on
+  (`isExchangedRefreshToken`); it carries the exchange's requested resources (the extractor sets the context's
+  `resources`), so the refresh grant's `narrowRequestedResources` holds requests to them. The refresh grant keeps its
+  audience and expiry on refreshed and replacement tokens (`keepExchangedRefreshTokenLimits`; a request naming other
+  resources narrows the access token's audience to them only when they are among the targets, checked by
+  `verifyExchangedRefreshTokenTargets` before the refresh token is consumed, else `invalid_target`) and records them under it (`recordTokensRefreshedFromExchange`, which also links a
+  renewed refresh token's record both ways), so revoking the subject still reaches them.
+- Token exchange policy patterns match the whole value: resources and client-id lists case-sensitively
+  (`RegisteredServiceOAuthResourceMatcher`), `allowedAudience`, the token-type lists and `requiredActorTokenAttributes`
+  ignoring case (the policy's `matches`); never `RegexUtils.find`. Every requested audience must match.
+- Targets (RFC 8693 section 2.1): read every repeated `resource` and `audience` with `resolveRequestedResources` and
+  `resolveRequestedAudience`; `resolveRequestParameters` reads only the first value of a parameter (split on spaces).
+  The extractor puts audiences then resources in `AccessTokenRequestContext.tokenExchangeTargets` (the first resource
+  stays the token's service), and the generator makes them the exchanged token's audience, which the JWT and
+  introspection take through `OAuth20Utils.determineAudience`.
+- A requested ID token is the issued token (RFC 8693 section 2.2.1): the OIDC response generator's
+  `buildIdTokenResponseModelForTokenExchange` puts it in `access_token` with `TOKEN_TYPE_NOT_APPLICABLE` (`N_A`) and its
+  own `expires_in`, no `id_token` member, and generates it with response type `id_token`, so it has no `at_hash` over
+  the transient access token, which is never stored. The validator's `isIssuableTokenType` admits access tokens and
+  JWTs, and OIDC adds ID tokens for OIDC applications; `OidcIdTokenGeneratorService.limitExpirationToAccessToken` caps
+  an exchanged ID token at the exchanged (so the subject) token's expiry.
+- Token exchange errors follow RFC 8693 section 2.2.2: the validator throws (generic catch, `invalid_request`) for an
+  invalid request or subject token and `OAuth20InvalidTargetException` when the policy's `isTargetAllowed` refuses;
+  extraction-phase refusals of the actor throw `OAuth20InvalidRequestException` (mapped to `invalid_request` by
+  `ACCESS_TOKEN_RESPONSE_EXCEPTIONS`; a plain `IllegalArgumentException` there is `invalid_grant`). The native SSO
+  device-secret path keeps `invalid_grant` for an ended session, as the draft asks. A disallowed grant type is still
+  `invalid_grant`, as for every grant.
+- An access token issued with a DPoP proof is always returned as a JWT (the encodable cipher's
+  `shouldEncodeAsJwt`), whatever the service says; tests read an access token from a response with
+  `OAuth20Utils.resolveAccessToken(ticketRegistry, accessTokenJwtBuilder, value)`, never `ticketRegistry.getTicket(value)`.
+- Tests encode a mock access token as a JWT with `OAuth20JwtAccessTokenEncoder.toEncodableCipher(context, service, token,
+  token.getService(), true)` after `servicesManager.save(service)`, which assigns the id the JWT header names. Scenarios:
+  `oauth2-token-exchange`, `oidc-token-exchange` (JWT subjects, another client, native SSO refusals).
+
 ## OpenID Connect discovery metadata
 
 - Discovery metadata is a contract, not a description: RFC 8414 makes some entries mandatory *because* of what others advertise. `token_endpoint_auth_signing_alg_values_supported` MUST be present when `private_key_jwt` or `client_secret_jwt` is in `token_endpoint_auth_methods_supported` (and MUST NOT contain `none`). When adding an entry to one list, check whether the specification makes a second entry mandatory as a result.
@@ -62,8 +171,13 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
 - Before reporting a gap here, read the endpoint. The userinfo endpoint was already doing the resource verification correctly in an overridden `validateAccessToken`, and the defect worth reporting was the redundant second call beside it -- the opposite shape from the one first assumed. Grepping for the validator bean found the wrong call and missed the right one.
 - Identifiers that arrive on an unauthenticated request parameter are not identities. Under grants that carry their own proof of authorization -- the OpenID4VCI pre-authorized code above all -- `client_id` is whatever the wallet felt like sending. Resolve from the authenticated profile, then the token, then the parameter.
 - DPoP nonces (RFC 9449 sections 8 and 9) are transient session tickets, like attestation challenges, through `BaseTransientSessionNonceService` (one marker property per kind, so a challenge is never accepted as a nonce). Nimbus treats an empty set of accepted nonces as "a `nonce` claim is prohibited", so a verifier must be handed the proof's own nonce (`OAuth20DPoPNonceService.getAcceptedNonces`) and CAS checks it afterwards (`isAccepted`); the protected resource verifier's single-`Nonce` overload with `null` prohibits the claim too. On failure the fresh nonce goes on the servlet response before `InvalidDPoPNonceException` is thrown, and each endpoint maps it: `400 use_dpop_nonce` at the token endpoint and in combined mode, `OAuth20Utils.useDPoPNonceResponse(algs)` (`401` + `WWW-Authenticate: DPoP error="use_dpop_nonce"`) at resources and Heimdall. The validator runs before the authorization code is consumed, so the client retries with the same code.
-- `dpop_jkt` (RFC 9449 section 10) is an authentication attribute of the authorization request, like `state` and `nonce`: `OAuth20AuthorizeEndpointController.bindProofOfPossessionKey` adds it, the pushed authorization request keeps all authentication attributes and merges them into the authorization at `/authorize`, and the stateless code compactor retains it explicitly. A `DPoP` header at PAR goes through `OAuth20ProofOfPossessionValidator.validateKeyBinding`, which verifies without touching the profile (`validate` copies the proof's claims onto it), and its thumbprint is passed on as a request attribute. The token endpoint compares the code's `dpop_jkt` with the `DPoPConfirmation` the validator put on the profile.
+- `dpop_jkt` (RFC 9449 section 10) is an authentication attribute of the authorization request, like `state` and `nonce`: `OAuth20AuthorizeEndpointController.bindProofOfPossessionKey` adds it, the pushed authorization request keeps all authentication attributes and merges them into the authorization at `/authorize`, and the stateless code compactor retains it explicitly. A `DPoP` header at PAR goes through `OAuth20ProofOfPossessionValidator.validateKeyBinding`, which verifies without touching the profile (`validate` records the proof and its thumbprint on it), and its thumbprint is passed on as a request attribute. The token endpoint compares the code's `dpop_jkt` with the `DPoPConfirmation` the validator put on the profile.
 - `dpop_bound_access_tokens` (RFC 9449 section 5.2) is `dpopBoundAccessTokens` on the service. With no `DPoP` header, `validate` resolves the client as it would for a proof (profile, then token, then `client_id`) and throws `InvalidDPoPProofException`, which the token endpoint answers with `400 invalid_dpop_proof` before any grant is redeemed. Grants with no authenticated client profile (device code polling, JWT bearer) call `validateTokenRequest(request, response, service)` instead, which hands the proof and its thumbprint to the extractor as request attributes; `BaseAccessTokenGrantRequestExtractor` lets them win over the profile's, which may be a stale one kept in the session. `DPoPTokenRequestVerifier` requires `htm` to be `POST`, so a device poll by `GET` cannot be bound. The device token generator rebuilds its request context, so a new context field must be copied there too. Do not wrap a call that throws `InvalidDPoP*Exception` in jOOλ `Unchecked`: it comes out as `UncheckedException`, the endpoint's catch misses it, and the client gets `invalid_request`.
+- Client secrets: request parameters are already decoded by the container, so `resolveRequestParameter` (which URL-decodes
+  again) must never be used for `client_secret`; `resolveClientIdAndClientSecret` reads it with `getParameter`. Basic credentials
+  are form-url-decoded (RFC 6749 2.3.1) by `OAuth20Utils.readClientBasicAuthorization`, falling back to the raw value when it is
+  not valid form-encoding; every secret check goes through `OAuth20Utils.isValidClientSecret`, which also accepts the secret as
+  sent in the Basic header, because MCP SDK clients (`btoa(id:secret)`) skip the encoding.
 - `OidcJwtAuthenticator` verifies a `client_secret_jwt` assertion with the application's unexpired client secrets (SpEL, then
   `oauthRegisteredServiceCipherExecutor`, UTF-8 bytes as the HMAC key per OIDC Core 10.1) when `tokenEndpointAuthenticationMethod`
   is `client_secret_jwt` or blank, and still adds the `jwks` keys (a raw secret there is the deprecated fallback). An HMAC key shorter
@@ -71,6 +185,13 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   anyway, only with a generic warning. Puppeteer: `oidc-login-jwt-hmac-metadata-cors` covers `clientSecret` with `client_secret_jwt`,
   `oidc-login-jwt-rsa` covers `private_key_jwt`; keep each service's method matching how its script signs.
 - A DPoP-bound access token is accepted at a protected resource only as `Authorization: DPoP <token>` (RFC 9449 section 7.2). `validateProtectedResourceRequest` checks the scheme itself, before the proof, and throws `DPoPBoundAccessTokenDowngradeException`; the profile and VC endpoints answer `401 invalid_token` through `BaseOAuth20Controller.unauthorized`, whose challenge uses the scheme the client sent. `getAccessTokenFromRequest` prefers the `access_token`/`token` parameters over the header, so the check compares the presented token with the header's. Tests and puppeteer scenarios that present a bound token at a resource must send it in that header.
+- Protected resources outside the OAuth controllers (the access token interceptor, Heimdall, the MCP endpoint filter) call `OAuth20Utils.verifyProofOfPossession(request, response, presented, token, validator)`, which covers the DPoP scheme for unbound tokens, the certificate thumbprint, the proof and the nonce, and returns the `401` with its challenge; never re-implement those checks or refuse sender-constrained tokens outright.
+- A DPoP proof is signed with a key the client picks, so it proves possession of that key and nothing about the client.
+  `DefaultOAuth20ProofOfPossessionValidator.adjustUserProfile` records only `DPoP` and `DPoPConfirmation` on the
+  authenticated profile, never the proof's claims: grant validators trust the profile's `client_id`, and a proof
+  claiming another client's id let one client redeem another's codes. On 8.0.x and 7.3.x the pac4j
+  `OidcDPoPAuthenticator` authenticates public clients only (no secret, method unset or `none`); it used to
+  authenticate any client named by `client_id`, with no secret.
 - Refresh tokens of public clients (`OAuth20Utils.isPublicClient`: no secret, auth method unset or `none`) carry `DPoPConfirmation` in their authentication (`OAuth20DefaultTokenGenerator.bindRefreshTokenToProofOfPossessionKey`). The refresh grant's authentication is the refresh token's, so its access tokens inherit the confirmation; `BaseOAuth20TokenRequestValidator.verifyBoundProofOfPossessionKey(token, attribute, manager)` makes the proof match first, for codes (`dpop_jkt`) and refresh tokens alike. A refresh token built from a ticket-granting ticket alone has no authentication, so read it null-safely. A public client redeems a code only with PKCE.
 - Stateless compactors keep only the authentication attributes they are told to retain. `DPoPConfirmation` is retained for access and refresh tokens (`dpop_jkt` for codes); without it a DPoP-bound token expands as a plain bearer token. A new binding attribute must be added there too.
 - Certificate-bound tokens (RFC 8705): `OAuth20X509Authenticator` leaves the certificate thumbprint (`x509_digest`) on the client's profile; the extractor copies it to `AccessTokenRequestContext.x509CertificateDigest` and the token generator puts it on the access token's authentication, so every grant is bound, not only `client_credentials` (whose principal is the client profile). `OAuth20Utils.getBoundCertificateThumbprint` and `isBoundCertificatePresented` (the `jakarta.servlet.request.X509Certificate` request attribute, as pac4j uses at the token endpoint) are shared by `OAuth20Utils.verifyProofOfPossession` and Heimdall. A test or puppeteer call that presents a certificate-bound token at a resource must also present the client certificate (`requestAttr` in MockMvc, the `httpsAgent` argument of `cas.doPost`).

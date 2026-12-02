@@ -3950,6 +3950,7 @@ ext.libraries = [
                     exclude(group: "org.springframework", module: "spring-beans")
                     exclude(group: "org.springframework", module: "spring-core")
                     exclude(group: "org.springframework", module: "spring-context")
+                    exclude(group: "org.springframework", module: "spring-jms")
                 },
                 dependencies.create(libs.saaj.impl.get()) {
                 },
