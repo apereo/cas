@@ -44,12 +44,12 @@ The expiration policy of codes can be defined on a per application basis:
 
 ```json
 {
-  "@class" : "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
+  "@class": "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
   "clientId": "clientid",
   "clientSecret": "clientSecret",
-  "serviceId" : "^(https|imaps)://<redirect-uri>.*",
-  "name" : "OAuthService",
-  "id" : 100,
+  "serviceId": "^(https|imaps)://<redirect-uri>.*",
+  "name": "OAuthService",
+  "id": 100,
   "codeExpirationPolicy": {
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthCodeExpirationPolicy",
     "numberOfUses": 1,

@@ -174,8 +174,8 @@ the agent to the CAS `logout` endpoint in order to completely destroy the SSO se
 The example below shows how different application session settings interact with a CAS single sign-on session
 that has an 8-hour fixed lifetime:
 
-| Application session                    | When the application session ends while the CAS session is valid                 | When the application session ends after the CAS session has expired |
-|----------------------------------------|-----------------------------------------------------------------------------------|----------------------------------------------------------------------|
-| 2-hour fixed lifetime                  | The next request goes to CAS for a new service ticket, without a login prompt.    | The next request goes to CAS and the user logs in again.             |
-| 30-minute sliding (idle) lifetime      | The next request after 30 idle minutes goes to CAS for a new service ticket.      | The next request goes to CAS and the user logs in again.             |
-| Opts out of SSO with `renew=true`      | Every request to CAS asks the user to log in, whatever the CAS session state.     | Same.                                                                |
+| Application session               | When the application session ends while the CAS session is valid               | When the application session ends after the CAS session has expired |
+|-----------------------------------|--------------------------------------------------------------------------------|---------------------------------------------------------------------|
+| 2-hour fixed lifetime             | The next request goes to CAS for a new service ticket, without a login prompt. | The next request goes to CAS and the user logs in again.            |
+| 30-minute sliding (idle) lifetime | The next request after 30 idle minutes goes to CAS for a new service ticket.   | The next request goes to CAS and the user logs in again.            |
+| Opts out of SSO with `renew=true` | Every request to CAS asks the user to log in, whatever the CAS session state.  | Same.                                                               |

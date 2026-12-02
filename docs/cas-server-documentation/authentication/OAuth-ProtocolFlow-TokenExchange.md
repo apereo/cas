@@ -242,6 +242,10 @@ with the refresh token it was issued with, or removed from the registry by the t
 refresh token takes the access tokens refreshed from it, and the refresh token that replaced it, along. When a refresh
 token that tokens were exchanged from is renewed, revoking the refresh token that replaced it revokes them as well.
 
+With a [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html), exchanged access tokens carry their actor
+in the token itself, so delegation works as described here; the limits of that registry apply, such as tokens that
+cannot be revoked, and a token exchange there issues no refresh tokens.
+
 The exchanged token records the token exchange grant type, which is what token introspection and access tokens issued as
 JWTs report as its `grant_type`. It keeps how the user signed in: the time of the authentication, its authentication
 methods and its multifactor authentication context, from which `auth_time`, `amr` and `acr` are built. These are taken

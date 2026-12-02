@@ -661,6 +661,9 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   access tokens, refresh tokens, device codes and pushed authorization requests, the audience of exchanged access
   tokens and the tenant of ticket-granting, service, proxy and proxy-granting tickets; its format version changes: tickets and tokens
   issued before the upgrade can no longer be read, so users sign in again and clients obtain new tokens.
+- {: .changed data-area="tickets"} The [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html) applies one
+  length limit of `512` characters to service and proxy tickets and to OAuth codes and tokens, and logs a warning for longer
+  ones; the limit used to be `256` or `384` characters depending on the ticket type.
 - {: .removed data-area="tickets"} The deprecated Azure CosmosDb ticket registry is removed, along with its settings.
   Deployments that still use it should switch to another [ticket registry](../ticketing/Configuring-Ticketing-Components.html).
 - {: .changed data-area="tickets"} A [logout](../installation/Logout-Single-Signout.html) request now looks up its
@@ -763,6 +766,10 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   application can require an actor token, `requireActorToken`, so that its exchanges are always delegation and never
   impersonate the subject, and can cap the lifetime of exchanged tokens, `maxTimeToLive`: exchanged access and ID tokens
   and the refresh token of native SSO live no longer than that. Palantir edits both.
+- {: .new data-area="oidc"} [Token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) is supported with
+  the [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html): delegated access tokens carry their actor
+  in the token itself, so they no longer read as plain tokens for the user there. Tokens without an actor keep their
+  format, so tokens issued before the upgrade remain valid.
 - {: .new data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) can issue a
   refresh token to applications that are given refresh tokens, as the issued token itself. It expires no later than the
   subject token, the access tokens refreshed from it keep its audience, actor and lifetime limit, and revoking the subject
