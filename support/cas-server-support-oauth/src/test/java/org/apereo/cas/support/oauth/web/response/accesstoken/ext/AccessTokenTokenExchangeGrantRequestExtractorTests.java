@@ -12,6 +12,7 @@ import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestExcepti
 import org.apereo.cas.support.oauth.validator.token.OAuth20TokenExchangeResolution;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
 import org.apereo.cas.ticket.InvalidTicketException;
+import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.OAuth20UnauthorizedScopeRequestException;
 import org.apereo.cas.token.JwtBuilder;
 import org.apereo.cas.util.RandomUtils;
@@ -164,6 +165,32 @@ class AccessTokenTokenExchangeGrantRequestExtractorTests extends AbstractOAuth20
         assertEquals(requester.getClientId(), tokenContext.getRegisteredService().getClientId());
         assertEquals(List.of(requester.getClientId()), tokenContext.getService().getAttributes().get(OAuth20Constants.CLIENT_ID));
         assertNotEquals(subjectToken.getService().getId(), tokenContext.getService().getId());
+    }
+
+    @Test
+    void verifyRefreshTokenAsSubjectToken() throws Throwable {
+        val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE));
+        val refreshToken = addRefreshToken(RegisteredServiceTestUtils.getPrincipal("casuser"), service);
+
+        val request = new MockHttpServletRequest();
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN, refreshToken.getId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType());
+        request.addParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType());
+        request.addParameter(OAuth20Constants.RESOURCE, "https://api.example.org/");
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        val userProfile = new DefaultOAuth20UserProfile(service.getClientId());
+        userProfile.addAttribute(OAuth20Constants.CLIENT_ID, service.getClientId());
+        storeProfileIntoSession(request, userProfile);
+
+        val tokenContext = extractor.extract(request, new MockHttpServletResponse());
+        assertEquals(refreshToken.getId(), ((OAuth20Token) tokenContext.getSubjectToken()).getId());
+        assertEquals(OAuth20TokenExchangeTypes.REFRESH_TOKEN, tokenContext.getSubjectTokenType());
+        assertEquals(OAuth20TokenExchangeTypes.REFRESH_TOKEN, tokenContext.getRequestedTokenType());
+        assertEquals(Set.of("https://api.example.org/"), tokenContext.getResources());
+        assertEquals(refreshToken.getTicketGrantingTicket().getId(), tokenContext.getTicketGrantingTicket().getId());
+
+        ticketRegistry.deleteTicket(refreshToken.getId());
+        assertThrows(InvalidTicketException.class, () -> extractor.extract(request, new MockHttpServletResponse()));
     }
 
     @Test

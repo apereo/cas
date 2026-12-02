@@ -235,6 +235,20 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         helpText: "Specifies whether token exchange is delegation only: a request without an actor token is refused. The device secret of native SSO is not an actor."
     });
 
+    createSelectField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        labelTitle: "Allow Refresh Token Subject:",
+        paramName: "tokenExchangePolicy.allowRefreshTokenSubject",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        options: [
+            {value: "", text: "UNDEFINED", selected: true},
+            {value: "true", text: "TRUE"},
+            {value: "false", text: "FALSE"}
+        ],
+        helpText: "Specifies whether the application may exchange its own refresh tokens. Refresh tokens of other applications are never exchanged, and exchanging a refresh token does not rotate it."
+    });
+
     createInputField({
         cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
         paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
@@ -243,7 +257,7 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         paramName: "tokenExchangePolicy.maxTimeToLive",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the longest an exchanged access or ID token, or the refresh token of native SSO, may live, as an ISO-8601 duration such as PT5M or a number of seconds. Exchanged tokens never outlive the subject token either."
+        title: "Define the longest an exchanged access, ID or refresh token, or the refresh token of native SSO, may live, as an ISO-8601 duration such as PT5M or a number of seconds. Exchanged tokens never outlive the subject token either."
     });
 
     createMappedInputField({

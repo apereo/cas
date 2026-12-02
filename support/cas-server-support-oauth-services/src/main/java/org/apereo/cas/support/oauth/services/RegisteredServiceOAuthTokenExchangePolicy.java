@@ -104,9 +104,21 @@ public interface RegisteredServiceOAuthTokenExchangePolicy extends Serializable 
     }
 
     /**
+     * Whether the client may exchange its own refresh tokens. A refresh token is otherwise never a subject token: it is
+     * kept by the client it was issued to and presented to CAS only, and exchanging it does not rotate it, so it is not
+     * covered by the detection of reused refresh tokens that rotation provides. Refresh tokens of other clients are
+     * refused even when they are allowed as subject clients.
+     *
+     * @return true/false
+     */
+    default boolean allowsRefreshTokenSubject() {
+        return false;
+    }
+
+    /**
      * The longest an exchanged token may live, as an ISO-8601 duration or a number of seconds; the exchanged token never
-     * outlives the subject token either. It applies to exchanged access and ID tokens, and to the refresh token of
-     * native SSO.
+     * outlives the subject token either. It applies to exchanged access, ID and refresh tokens, and to the refresh token
+     * of native SSO.
      *
      * @return the maximum time to live, or null when there is none
      */

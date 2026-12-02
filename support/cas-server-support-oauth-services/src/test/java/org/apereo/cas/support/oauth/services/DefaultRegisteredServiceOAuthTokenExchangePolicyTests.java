@@ -31,6 +31,7 @@ class DefaultRegisteredServiceOAuthTokenExchangePolicyTests {
             .setAllowedTokenTypes(Set.of(".*access-token.*"))
             .setAllowedActorTokenTypes(Set.of(".*"))
             .setRequireActorToken(true)
+            .setAllowRefreshTokenSubject(true)
             .setMaxTimeToLive("PT5M");
         assertTrue(policy.isTokenExchangeAllowed(new OAuthRegisteredService(), Set.of("resource"),
             Set.of("audience"), "access-token"));
@@ -40,6 +41,8 @@ class DefaultRegisteredServiceOAuthTokenExchangePolicyTests {
         assertTrue(strategyRead.requiresActorToken());
         assertEquals("PT5M", strategyRead.getMaxTimeToLive());
         assertFalse(new DefaultRegisteredServiceOAuthTokenExchangePolicy().requiresActorToken());
+        assertTrue(strategyRead.allowsRefreshTokenSubject());
+        assertFalse(new DefaultRegisteredServiceOAuthTokenExchangePolicy().allowsRefreshTokenSubject());
     }
 
     @Test

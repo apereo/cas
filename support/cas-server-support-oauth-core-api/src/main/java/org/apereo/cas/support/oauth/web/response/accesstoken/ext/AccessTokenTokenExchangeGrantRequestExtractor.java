@@ -120,6 +120,7 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
             .subjectToken(extractedRequest.token())
             .tokenExchangeResource(resourceService)
             .tokenExchangeTargets(targets)
+            .resources(resources)
             .service(exchangeService)
             .registeredService(requestingRegisteredService)
             .authentication(extractedRequest.authentication())
@@ -130,10 +131,12 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
 
     /**
      * Extract the token exchange request from the subject token. An access token, as its identifier or as the JWT CAS
-     * issued for it, is the subject; see {@link OAuth20Utils#resolveAccessToken}. The exchanged token stays within the
-     * single sign-on session of the subject token, so that it ends with that session. It is issued for the service of the
-     * subject token when the requesting client exchanges its own token, and otherwise for a service of the requesting
-     * client, as the tokens of other grants are, rather than for the service of another client.
+     * issued for it, is the subject; see {@link OAuth20Utils#resolveAccessToken}. So is a refresh token, which the
+     * validator accepts only from the client it was issued to; see {@link OAuth20Utils#resolveRefreshToken}. The
+     * exchanged token stays within the single sign-on session of the subject token, so that it ends with that session. It
+     * is issued for the service of the subject token when the requesting client exchanges its own token, and otherwise
+     * for a service of the requesting client, as the tokens of other grants are, rather than for the service of another
+     * client.
      *
      * @param request  the request
      * @param response the response
@@ -153,6 +156,13 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
         return switch (subjectTokenType) {
             case ACCESS_TOKEN, JWT -> {
                 val token = resolution.accessToken(configurationContext.getTicketRegistry(),
+                    configurationContext.getAccessTokenJwtBuilder(), subjectToken);
+                val registeredService = resolution.registeredService(configurationContext.getServicesManager(), token.getClientId());
+                yield new TokenExchangeRequest(token, token.getService(), registeredService,
+                    token.getAuthentication(), token.getTicketGrantingTicket());
+            }
+            case REFRESH_TOKEN -> {
+                val token = resolution.refreshToken(configurationContext.getTicketRegistry(),
                     configurationContext.getAccessTokenJwtBuilder(), subjectToken);
                 val registeredService = resolution.registeredService(configurationContext.getServicesManager(), token.getClientId());
                 yield new TokenExchangeRequest(token, token.getService(), registeredService,

@@ -763,6 +763,13 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   application can require an actor token, `requireActorToken`, so that its exchanges are always delegation and never
   impersonate the subject, and can cap the lifetime of exchanged tokens, `maxTimeToLive`: exchanged access and ID tokens
   and the refresh token of native SSO live no longer than that. Palantir edits both.
+- {: .new data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) can issue a
+  refresh token to applications that are given refresh tokens, as the issued token itself. It expires no later than the
+  subject token, the access tokens refreshed from it keep its audience, actor and lifetime limit, and revoking the subject
+  token revokes them; stateless ticket registries issue none. An application can also exchange its own refresh tokens
+  when its token exchange policy allows it, which Palantir edits; refresh tokens of other applications are always
+  refused. Custom extensions that filter released attributes by scope now receive the token as any OAuth token rather
+  than an access token.
 - {: .fixed data-area="oidc"} The record CAS keeps of the tokens issued from a redeemed authorization code, with
   `cas.authn.oauth.code.remove-related-access-tokens`{: .cas-setting}, no longer counts toward the
   [maximum number of active access tokens](../authentication/OAuth-Authentication-TokenExpirationPolicy.html) of the

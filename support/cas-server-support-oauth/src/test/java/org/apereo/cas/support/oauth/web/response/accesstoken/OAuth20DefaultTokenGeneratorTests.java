@@ -20,6 +20,7 @@ import org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenE
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.validator.token.OAuth20ExpiredTokenException;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidTargetException;
 import org.apereo.cas.support.oauth.validator.token.device.InvalidOAuth20DeviceTokenException;
 import org.apereo.cas.support.oauth.validator.token.device.ThrottledOAuth20DeviceUserCodeApprovalException;
 import org.apereo.cas.support.oauth.validator.token.device.UnapprovedOAuth20DeviceUserCodeException;
@@ -34,6 +35,7 @@ import org.apereo.cas.ticket.expiration.AlwaysExpiresExpirationPolicy;
 import org.apereo.cas.ticket.expiration.TimeoutExpirationPolicy;
 import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
 import org.apereo.cas.util.EncodingUtils;
+import com.nimbusds.jwt.JWTParser;
 import lombok.val;
 import org.jooq.lambda.Unchecked;
 import org.jose4j.jwe.ContentEncryptionAlgorithmIdentifiers;
@@ -253,6 +255,168 @@ class OAuth20DefaultTokenGeneratorTests {
             assertNull(ticketRegistry.getTicket(recordId));
             assertNull(ticketRegistry.getTicket(OAuth20Utils.getExchangedTokensTicketId(exchanged.getId())));
             assertNotNull(ticketRegistry.getTicket(unrelated.getId()));
+        }
+
+        @Test
+        void verifyExchangedRefreshTokenKeepsTheLimitsOfTheExchange() throws Throwable {
+            val registeredService = getRegisteredService(UUID.randomUUID().toString(), "secret",
+                Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE, OAuth20GrantTypes.REFRESH_TOKEN));
+            registeredService.setGenerateRefreshToken(true);
+            registeredService.setRenewRefreshToken(true);
+            registeredService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy().setMaxTimeToLive("PT60S"));
+            servicesManager.save(registeredService);
+            val ticketGrantingTicket = new MockTicketGrantingTicket("casuser");
+            val audience = "https://api.example.org";
+            val otherAudience = "https://other.example.org";
+            val subjectToken = getAccessToken(registeredService.getServiceId(), registeredService.getClientId());
+            val actorToken = getAccessToken(RegisteredServiceTestUtils.getAuthentication("adminuser"),
+                registeredService.getServiceId(), registeredService.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+
+            val mockRequest = new MockHttpServletRequest(HttpMethod.GET.name(), CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL);
+            mockRequest.setParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType());
+            mockRequest.setParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+            mockRequest.setParameter(OAuth20Constants.AUDIENCE, audience);
+            mockRequest.addParameter(OAuth20Constants.AUDIENCE, otherAudience);
+            val exchangeContext = buildAccessTokenRequestContext(registeredService, subjectToken.getAuthentication(),
+                    OAuth20GrantTypes.TOKEN_EXCHANGE, RegisteredServiceTestUtils.getService(SERVICE_URL), ticketGrantingTicket, mockRequest)
+                .withSubjectTokenType(OAuth20TokenExchangeTypes.ACCESS_TOKEN)
+                .withGenerateRefreshToken(false)
+                .withResources(new LinkedHashSet<>(Set.of(otherAudience)))
+                .withActorToken(actorToken.getAuthentication());
+            val result = oauthTokenGenerator.generate(exchangeContext);
+            assertTrue(result.getAccessToken().isEmpty());
+            val exchanged = (OAuth20RefreshToken) result.getRefreshToken().orElseThrow();
+            assertNotNull(ticketRegistry.getTicket(exchanged.getId()));
+            assertEquals(Set.of(audience, otherAudience), exchanged.getAudience());
+            assertEquals(Set.of(otherAudience), exchanged.getResources());
+            assertEquals(60L, exchanged.getExpirationPolicy().getTimeToLive());
+            assertEquals(OAuth20GrantTypes.TOKEN_EXCHANGE, exchanged.getGrantType());
+            assertTrue(exchanged.getAuthentication().containsAttribute(OAuth20Constants.CLAIM_ACT));
+            assertTrue(exchanged.getAccessTokens().isEmpty());
+            val subjectRecordId = OAuth20Utils.getExchangedTokensTicketId(subjectToken.getId());
+            assertEquals(List.of(exchanged.getId()), ticketRegistry.getTicket(subjectRecordId, TransientSessionTicket.class)
+                .getProperty(OAuth20Utils.EXCHANGED_TOKENS, List.class));
+
+            val refreshContext = AccessTokenRequestContext.builder()
+                .clientId(registeredService.getClientId())
+                .authentication(exchanged.getAuthentication())
+                .service(RegisteredServiceTestUtils.getService(SERVICE_URL))
+                .scopes(exchanged.getScopes())
+                .token(exchanged)
+                .grantType(OAuth20GrantTypes.REFRESH_TOKEN)
+                .generateRefreshToken(true)
+                .expireOldRefreshToken(true)
+                .registeredService(registeredService)
+                .ticketGrantingTicket(ticketGrantingTicket)
+                .build();
+            val beyondTargets = refreshContext.withResources(new LinkedHashSet<>(Set.of("https://elsewhere.example.org")));
+            assertThrows(OAuth20InvalidTargetException.class, () -> oauthTokenGenerator.generate(beyondTargets));
+            assertNotNull(ticketRegistry.getTicket(exchanged.getId()));
+
+            val refreshed = oauthTokenGenerator.generate(refreshContext.withResources(new LinkedHashSet<>(Set.of(audience))));
+            val accessToken = (OAuth20AccessToken) refreshed.getAccessToken().orElseThrow();
+            assertEquals(Set.of(audience), accessToken.getAudience());
+            assertTrue(accessToken.getExpirationPolicy().getTimeToLive() <= 60L);
+            assertTrue(accessToken.getAuthentication().containsAttribute(OAuth20Constants.CLAIM_ACT));
+            val replacement = (OAuth20RefreshToken) refreshed.getRefreshToken().orElseThrow();
+            assertNull(ticketRegistry.getTicket(exchanged.getId()));
+            assertEquals(Set.of(audience, otherAudience), replacement.getAudience());
+            assertEquals(Set.of(otherAudience), replacement.getResources());
+            assertTrue(replacement.getExpirationPolicy().getTimeToLive() <= 60L);
+            assertTrue(replacement.getAuthentication().containsAttribute(OAuth20Constants.CLAIM_ACT));
+            val exchangedRecordId = OAuth20Utils.getExchangedTokensTicketId(exchanged.getId());
+            assertEquals(List.of(accessToken.getId(), replacement.getId()),
+                ticketRegistry.getTicket(exchangedRecordId, TransientSessionTicket.class).getProperty(OAuth20Utils.EXCHANGED_TOKENS, List.class));
+
+            assertTrue(OAuth20Utils.revokeToken(ticketRegistry, subjectToken.getId()) > 0);
+            assertNull(ticketRegistry.getTicket(replacement.getId()));
+            assertNull(ticketRegistry.getTicket(accessToken.getId()));
+            assertNull(ticketRegistry.getTicket(subjectRecordId));
+            assertNull(ticketRegistry.getTicket(exchangedRecordId));
+        }
+
+        @Test
+        void verifyExchangedRefreshTokenIsTheIssuedToken() throws Throwable {
+            val registeredService = getRegisteredService(UUID.randomUUID().toString(), "secret",
+                Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE, OAuth20GrantTypes.REFRESH_TOKEN));
+            registeredService.setGenerateRefreshToken(true);
+            registeredService.setJwtRefreshToken(true);
+            servicesManager.save(registeredService);
+            val subjectToken = getAccessToken(registeredService.getServiceId(), registeredService.getClientId());
+            ticketRegistry.addTicket(subjectToken);
+
+            val mockRequest = new MockHttpServletRequest(HttpMethod.GET.name(), CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL);
+            mockRequest.setParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType());
+            mockRequest.setParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+            val service = RegisteredServiceTestUtils.getService(SERVICE_URL);
+            val exchangeContext = buildAccessTokenRequestContext(registeredService, subjectToken.getAuthentication(),
+                    OAuth20GrantTypes.TOKEN_EXCHANGE, service, new MockTicketGrantingTicket("casuser"), mockRequest)
+                .withSubjectTokenType(OAuth20TokenExchangeTypes.ACCESS_TOKEN)
+                .withGenerateRefreshToken(false);
+            val result = oauthTokenGenerator.generate(exchangeContext);
+            val refreshToken = result.getRefreshToken().orElseThrow();
+            val model = generateAccessTokenResponse(registeredService, service, result, exchangeContext).getModel();
+            assertEquals(OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType(), model.get(OAuth20Constants.ISSUED_TOKEN_TYPE));
+            assertEquals(OAuth20Constants.TOKEN_TYPE_NOT_APPLICABLE, model.get(OAuth20Constants.TOKEN_TYPE));
+            assertFalse(model.containsKey(OAuth20Constants.REFRESH_TOKEN));
+            assertTrue((Long) model.get(OAuth20Constants.EXPIRES_IN) > 0);
+            val issued = model.get(OAuth20Constants.ACCESS_TOKEN).toString();
+            assertNotNull(JWTParser.parse(issued));
+            assertEquals(refreshToken.getId(), extractAccessTokenFrom(issued));
+        }
+
+        @Test
+        void verifyRefreshTokenAsSubjectToken() throws Throwable {
+            val registeredService = getRegisteredService(UUID.randomUUID().toString(), "secret",
+                Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE, OAuth20GrantTypes.REFRESH_TOKEN));
+            registeredService.setGenerateRefreshToken(true);
+            registeredService.setRenewRefreshToken(true);
+            registeredService.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy().setAllowRefreshTokenSubject(true));
+            servicesManager.save(registeredService);
+            val ticketGrantingTicket = new MockTicketGrantingTicket("casuser");
+            val subjectToken = addRefreshToken(RegisteredServiceTestUtils.getPrincipal("casuser"), registeredService);
+            subjectToken.setAuthorizationDetails(List.of(new LinkedHashMap<String, Object>(Map.of("type", "payment_initiation"))));
+            ticketRegistry.updateTicket(subjectToken);
+
+            val mockRequest = new MockHttpServletRequest(HttpMethod.GET.name(), CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL);
+            mockRequest.setParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+            mockRequest.setParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+            val exchangeContext = buildAccessTokenRequestContext(registeredService, subjectToken.getAuthentication(),
+                    OAuth20GrantTypes.TOKEN_EXCHANGE, RegisteredServiceTestUtils.getService(SERVICE_URL), ticketGrantingTicket, mockRequest)
+                .withSubjectTokenType(OAuth20TokenExchangeTypes.REFRESH_TOKEN)
+                .withGenerateRefreshToken(false);
+            val exchanged = (OAuth20AccessToken) oauthTokenGenerator.generate(exchangeContext).getAccessToken().orElseThrow();
+            assertEquals(OAuth20GrantTypes.TOKEN_EXCHANGE, exchanged.getGrantType());
+            assertEquals(subjectToken.getAuthentication().getPrincipal().getId(), exchanged.getAuthentication().getPrincipal().getId());
+            assertTrue(exchanged.getAuthorizationDetails().isEmpty());
+            assertNotNull(ticketRegistry.getTicket(subjectToken.getId()));
+            val subjectRecordId = OAuth20Utils.getExchangedTokensTicketId(subjectToken.getId());
+            assertEquals(List.of(exchanged.getId()), ticketRegistry.getTicket(subjectRecordId, TransientSessionTicket.class)
+                .getProperty(OAuth20Utils.EXCHANGED_TOKENS, List.class));
+
+            val refreshContext = AccessTokenRequestContext.builder()
+                .clientId(registeredService.getClientId())
+                .authentication(subjectToken.getAuthentication())
+                .service(RegisteredServiceTestUtils.getService(SERVICE_URL))
+                .scopes(subjectToken.getScopes())
+                .token(subjectToken)
+                .grantType(OAuth20GrantTypes.REFRESH_TOKEN)
+                .generateRefreshToken(true)
+                .expireOldRefreshToken(true)
+                .registeredService(registeredService)
+                .ticketGrantingTicket(ticketGrantingTicket)
+                .build();
+            val refreshed = oauthTokenGenerator.generate(refreshContext);
+            val accessToken = (OAuth20AccessToken) refreshed.getAccessToken().orElseThrow();
+            assertTrue(accessToken.getAudience().isEmpty());
+            val replacement = refreshed.getRefreshToken().orElseThrow();
+            assertEquals(List.of(exchanged.getId()), ticketRegistry.getTicket(OAuth20Utils.getExchangedTokensTicketId(replacement.getId()),
+                TransientSessionTicket.class).getProperty(OAuth20Utils.EXCHANGED_TOKENS, List.class));
+
+            assertTrue(OAuth20Utils.revokeToken(ticketRegistry, replacement.getId()) > 0);
+            assertNull(ticketRegistry.getTicket(exchanged.getId()));
+            assertNull(ticketRegistry.getTicket(accessToken.getId()));
         }
 
         @Test

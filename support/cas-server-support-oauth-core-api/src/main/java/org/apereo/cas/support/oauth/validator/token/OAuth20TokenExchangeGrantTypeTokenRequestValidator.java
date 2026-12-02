@@ -11,7 +11,7 @@ import org.apereo.cas.support.oauth.services.RegisteredServiceOAuthResourceMatch
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.validator.CertificateBoundAccessTokenRequiredException;
 import org.apereo.cas.support.oauth.web.endpoints.OAuth20ConfigurationContext;
-import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
+import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.util.function.FunctionUtils;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
@@ -75,6 +75,9 @@ public class OAuth20TokenExchangeGrantTypeTokenRequestValidator<T extends OAuth2
             () -> new IllegalArgumentException("Requested token type %s cannot be issued to client %s"
                 .formatted(requestedTokenType, registeredService.getClientId())));
         val tokenExchangePolicy = registeredService.getTokenExchangePolicy();
+        if (OAuth20TokenExchangeTypes.from(subjectTokenType) == OAuth20TokenExchangeTypes.REFRESH_TOKEN) {
+            verifyRefreshTokenSubject(registeredService, subjectRegisteredService);
+        }
         verifySubjectClient(registeredService, subjectRegisteredService);
 
         val actorToken = requestParameterResolver.resolveRequestParameter(request, OAuth20Constants.ACTOR_TOKEN);
@@ -131,15 +134,44 @@ public class OAuth20TokenExchangeGrantTypeTokenRequestValidator<T extends OAuth2
     }
 
     /**
-     * Whether the token type can be issued to the client. A token exchange issues access tokens, as identifiers or as JWTs;
-     * a device secret is never issued by a token exchange.
+     * Whether the token type can be issued to the client. A token exchange issues access tokens, as identifiers or as JWTs,
+     * and refresh tokens to applications that are given refresh tokens and may use the refresh token grant; a device
+     * secret is never issued by a token exchange.
      *
      * @param tokenType         the requested token type
      * @param registeredService the requesting registered service
      * @return true/false
      */
     protected boolean isIssuableTokenType(final OAuth20TokenExchangeTypes tokenType, final OAuthRegisteredService registeredService) {
-        return tokenType == OAuth20TokenExchangeTypes.ACCESS_TOKEN || tokenType == OAuth20TokenExchangeTypes.JWT;
+        return switch (tokenType) {
+            case ACCESS_TOKEN, JWT -> true;
+            case REFRESH_TOKEN -> registeredService.isGenerateRefreshToken()
+                && isGrantTypeSupportedBy(registeredService, OAuth20GrantTypes.REFRESH_TOKEN.getType());
+            default -> false;
+        };
+    }
+
+    /**
+     * Verify the requesting client may exchange a refresh token. A refresh token is a subject token only for the client
+     * it was issued to, and only when that client's token exchange policy allows it
+     * (see {@link org.apereo.cas.support.oauth.services.RegisteredServiceOAuthTokenExchangePolicy#allowsRefreshTokenSubject()}).
+     * Refresh tokens are kept by their client and presented to CAS only, so the subject clients a policy lists do not
+     * extend to them.
+     *
+     * @param registeredService        the requesting registered service
+     * @param subjectRegisteredService the registered service the refresh token was issued to
+     */
+    protected void verifyRefreshTokenSubject(final OAuthRegisteredService registeredService,
+                                             final OAuthRegisteredService subjectRegisteredService) {
+        val tokenExchangePolicy = registeredService.getTokenExchangePolicy();
+        if (tokenExchangePolicy == null || !tokenExchangePolicy.allowsRefreshTokenSubject()) {
+            throw new IllegalArgumentException("Token exchange policy of client %s does not allow refresh tokens as subject tokens"
+                .formatted(registeredService.getClientId()));
+        }
+        if (!Objects.equals(registeredService.getClientId(), subjectRegisteredService.getClientId())) {
+            throw new IllegalArgumentException("Client %s cannot exchange a refresh token issued to client %s"
+                .formatted(registeredService.getClientId(), subjectRegisteredService.getClientId()));
+        }
     }
 
     /**
@@ -180,7 +212,7 @@ public class OAuth20TokenExchangeGrantTypeTokenRequestValidator<T extends OAuth2
      * @param userProfile the authenticated client profile
      * @throws Exception the exception
      */
-    protected void verifyTokenBinding(final OAuth20AccessToken token, final OAuth20UserProfile userProfile) throws Exception {
+    protected void verifyTokenBinding(final OAuth20Token token, final OAuth20UserProfile userProfile) throws Exception {
         verifyBoundProofOfPossessionKey(token, OAuth20Constants.DPOP_CONFIRMATION, userProfile);
         val boundCertificate = token.getAuthentication() == null
             ? Optional.<String>empty()
@@ -224,9 +256,10 @@ public class OAuth20TokenExchangeGrantTypeTokenRequestValidator<T extends OAuth2
      * Locate the registered service that owns the subject token. An access token, as its identifier or as the JWT CAS
      * issued for it, belongs to the client it was issued to; a JWT is verified with the keys of that client, and one
      * that cannot be verified or names no access token is refused
-     * (see {@link OAuth20Utils#resolveAccessToken}). The request must prove possession of what the access token is
-     * bound to (see {@link #verifyTokenBinding(OAuth20AccessToken, OAuth20UserProfile)}). What is resolved is kept for the
-     * extractor (see {@link OAuth20TokenExchangeResolution}).
+     * (see {@link OAuth20Utils#resolveAccessToken}). A refresh token, which a client may exchange only when its policy
+     * allows it, belongs to the client it was issued to (see {@link OAuth20Utils#resolveRefreshToken}). The request must
+     * prove possession of what the token is bound to (see {@link #verifyTokenBinding(OAuth20Token, OAuth20UserProfile)}).
+     * What is resolved is kept for the extractor (see {@link OAuth20TokenExchangeResolution}).
      *
      * @param request          the request
      * @param subjectTokenType the subject token type
@@ -248,6 +281,12 @@ public class OAuth20TokenExchangeGrantTypeTokenRequestValidator<T extends OAuth2
                     configurationContext.getAccessTokenJwtBuilder(), subjectToken);
                 verifyTokenBinding(accessToken, userProfile);
                 yield resolution.registeredService(configurationContext.getServicesManager(), accessToken.getClientId());
+            }
+            case REFRESH_TOKEN -> {
+                val refreshToken = resolution.refreshToken(configurationContext.getTicketRegistry(),
+                    configurationContext.getAccessTokenJwtBuilder(), subjectToken);
+                verifyTokenBinding(refreshToken, userProfile);
+                yield resolution.registeredService(configurationContext.getServicesManager(), refreshToken.getClientId());
             }
             default -> throw new IllegalArgumentException("Subject token type %s is not supported".formatted(subjectTokenType));
         };

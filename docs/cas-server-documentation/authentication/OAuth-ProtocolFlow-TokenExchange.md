@@ -167,27 +167,64 @@ the `subject_token` represents the identity of the party on behalf of whom the t
 
 The following combinations of token types are supported for impersonation operations:
 
-| Subject Token Type                              | Issued Token Type                               | Description                                                                                            |
-|-------------------------------------------------|-------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| `urn:ietf:params:oauth:token-type:access_token` | `urn:ietf:params:oauth:token-type:access_token` | Exchange an access token for another.                                                                  |
-| `urn:ietf:params:oauth:token-type:access_token` | `urn:ietf:params:oauth:token-type:jwt`          | Exchange an access token for another as JWT.                                                           |
-| `urn:ietf:params:oauth:token-type:access_token` | `urn:ietf:params:oauth:token-type:id_token`     | Exchange an access token for an [OpenID Connect ID token](../authentication/OIDC-Authentication.html). |
-| `urn:ietf:params:oauth:token-type:jwt`          | `urn:ietf:params:oauth:token-type:access_token` | Exchange an access token issued as JWT for another.                                                    |
-| `urn:ietf:params:oauth:token-type:jwt`          | `urn:ietf:params:oauth:token-type:jwt`          | Exchange an access token issued as JWT for another as JWT.                                             |
+| Subject Token Type                               | Issued Token Type                                | Description                                                                                            |
+|--------------------------------------------------|--------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| `urn:ietf:params:oauth:token-type:access_token`  | `urn:ietf:params:oauth:token-type:access_token`  | Exchange an access token for another.                                                                  |
+| `urn:ietf:params:oauth:token-type:access_token`  | `urn:ietf:params:oauth:token-type:jwt`           | Exchange an access token for another as JWT.                                                           |
+| `urn:ietf:params:oauth:token-type:access_token`  | `urn:ietf:params:oauth:token-type:id_token`      | Exchange an access token for an [OpenID Connect ID token](../authentication/OIDC-Authentication.html). |
+| `urn:ietf:params:oauth:token-type:access_token`  | `urn:ietf:params:oauth:token-type:refresh_token` | Exchange an access token for a refresh token.                                                          |
+| `urn:ietf:params:oauth:token-type:jwt`           | `urn:ietf:params:oauth:token-type:access_token`  | Exchange an access token issued as JWT for another.                                                    |
+| `urn:ietf:params:oauth:token-type:jwt`           | `urn:ietf:params:oauth:token-type:jwt`           | Exchange an access token issued as JWT for another as JWT.                                             |
+| `urn:ietf:params:oauth:token-type:jwt`           | `urn:ietf:params:oauth:token-type:refresh_token` | Exchange an access token issued as JWT for a refresh token.                                            |
+| `urn:ietf:params:oauth:token-type:refresh_token` | `urn:ietf:params:oauth:token-type:access_token`  | Exchange a refresh token of the application for an access token.                                       |
+| `urn:ietf:params:oauth:token-type:refresh_token` | `urn:ietf:params:oauth:token-type:jwt`           | Exchange a refresh token of the application for an access token as JWT.                                |
 
 An ID token is issued only to OpenID Connect applications, with the `openid` scope, and is the issued token itself, as
 [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1) describes: the response carries it in `access_token`,
 with the token type `N_A`, since it is not an access token, and its own lifetime in `expires_in`. No access token is
 issued along with it. Like any exchanged token, the ID token expires no later than the subject token.
 
+A refresh token is issued when the request asks for `urn:ietf:params:oauth:token-type:refresh_token`, and only to
+applications that are given refresh tokens and may use the `refresh_token` grant; others are refused with
+`invalid_request`. As [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1) notes, a token exchange typically
+issues no refresh token, so applications ask for one only when they need to keep acting on the subject's behalf without
+asking again. The refresh token is the issued token itself: the response carries it in `access_token`, with the token
+type `N_A` and its own lifetime in `expires_in`, and no access token is issued along with it; the application obtains
+access tokens from it with the refresh token grant. It is built as an exchanged access token is, with the same subject,
+actor, scopes and record of how the user signed in, and it keeps the requested audience and resources. It expires no
+later than the subject token, and within the `maxTimeToLive` of the token exchange policy. The refresh token grant keeps
+those limits: the access tokens refreshed from it, and the refresh token that replaces it when refresh tokens are
+renewed, keep its audience and actor and expire no later than it does. A refresh request may name `resource` values only
+among the targets of the exchange, which narrows the audience of that access token to them; any other is refused with
+`invalid_target`, and the refresh token stays valid. A stateless ticket registry cannot keep what such a refresh token
+carries, so a token exchange there does not issue refresh tokens.
+
+An application may also exchange its own refresh tokens, when its token exchange policy sets
+`allowRefreshTokenSubject`. A refresh token is presented to CAS only, by the application it was issued to, so refresh
+tokens of other applications are refused with `invalid_request` even when the policy lists those applications among its
+`allowedSubjectClientIds`. Exchanging a refresh token does not renew it, so a stolen refresh token exchanged this way
+escapes the detection of reused refresh tokens that renewing them provides; leave this off unless the application needs
+it, and prefer exchanging the access token it refreshes instead.
+
+```json
+"tokenExchangePolicy": {
+  "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+  "allowRefreshTokenSubject": true
+}
+```
+
 The following combinations of token types are supported for delegation operations:
 
-| Subject Token Type                              | Issued Token Type                               | Description                                                |
-|-------------------------------------------------|-------------------------------------------------|------------------------------------------------------------|
-| `urn:ietf:params:oauth:token-type:access_token` | `urn:ietf:params:oauth:token-type:access_token` | Exchange an access token for another.                      |
-| `urn:ietf:params:oauth:token-type:access_token` | `urn:ietf:params:oauth:token-type:jwt`          | Exchange an access token for another as JWT.               |
-| `urn:ietf:params:oauth:token-type:jwt`          | `urn:ietf:params:oauth:token-type:access_token` | Exchange an access token issued as JWT for another.        |
-| `urn:ietf:params:oauth:token-type:jwt`          | `urn:ietf:params:oauth:token-type:jwt`          | Exchange an access token issued as JWT for another as JWT. |
+| Subject Token Type                               | Issued Token Type                                | Description                                                             |
+|--------------------------------------------------|--------------------------------------------------|-------------------------------------------------------------------------|
+| `urn:ietf:params:oauth:token-type:access_token`  | `urn:ietf:params:oauth:token-type:access_token`  | Exchange an access token for another.                                   |
+| `urn:ietf:params:oauth:token-type:access_token`  | `urn:ietf:params:oauth:token-type:jwt`           | Exchange an access token for another as JWT.                            |
+| `urn:ietf:params:oauth:token-type:access_token`  | `urn:ietf:params:oauth:token-type:refresh_token` | Exchange an access token for a refresh token.                           |
+| `urn:ietf:params:oauth:token-type:jwt`           | `urn:ietf:params:oauth:token-type:access_token`  | Exchange an access token issued as JWT for another.                     |
+| `urn:ietf:params:oauth:token-type:jwt`           | `urn:ietf:params:oauth:token-type:jwt`           | Exchange an access token issued as JWT for another as JWT.              |
+| `urn:ietf:params:oauth:token-type:jwt`           | `urn:ietf:params:oauth:token-type:refresh_token` | Exchange an access token issued as JWT for a refresh token.             |
+| `urn:ietf:params:oauth:token-type:refresh_token` | `urn:ietf:params:oauth:token-type:access_token`  | Exchange a refresh token of the application for an access token.        |
+| `urn:ietf:params:oauth:token-type:refresh_token` | `urn:ietf:params:oauth:token-type:jwt`           | Exchange a refresh token of the application for an access token as JWT. |
 
 Subject and actor tokens of the `access_token` and `jwt` types are access tokens issued by CAS, presented as their
 identifier or as the JWT CAS issued for them; such a JWT may be presented with either type. CAS verifies a JWT with the
@@ -198,11 +235,12 @@ such an access token, is refused.
 The exchanged token never outlives the subject token: it expires no later than the subject token, and it belongs to the
 single sign-on session of the subject token, as any token issued within that session does. The `maxTimeToLive` of the
 token exchange policy, an ISO-8601 duration such as `PT5M` or a number of seconds, shortens that further: exchanged
-access and ID tokens, and the refresh token of native SSO, live no longer than that, whatever the expiration policies of
-the application allow. Revoking the subject token
-revokes the tokens exchanged from it as well, and the tokens exchanged from those in turn, whether it is revoked at the
-[revocation endpoint](OAuth-Authentication.html), along with the refresh token it was issued with, or
-removed from the registry by the token management endpoint.
+access, ID and refresh tokens, and the refresh token of native SSO, live no longer than that, whatever the expiration
+policies of the application allow. Revoking the subject token revokes the tokens exchanged from it as well, and the
+tokens exchanged from those in turn, whether it is revoked at the [revocation endpoint](OAuth-Authentication.html), along
+with the refresh token it was issued with, or removed from the registry by the token management endpoint. An exchanged
+refresh token takes the access tokens refreshed from it, and the refresh token that replaced it, along. When a refresh
+token that tokens were exchanged from is renewed, revoking the refresh token that replaced it revokes them as well.
 
 The exchanged token records the token exchange grant type, which is what token introspection and access tokens issued as
 JWTs report as its `grant_type`. It keeps how the user signed in: the time of the authentication, its authentication
@@ -224,14 +262,14 @@ the request is refused with `invalid_dpop_proof`, or the same client certificate
 Refused token exchange requests receive the following errors, as [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2)
 describes them:
 
-| Error                  | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-|------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `invalid_request`      | The request is invalid: a subject or actor token that is missing, unknown, expired or cannot be verified, tokens of an application the policy does not list, an actor or a requested token type the policy does not allow, a requested token type CAS cannot issue to the application, an ID token requested without the `openid` scope, no actor token when the token exchange policy requires one, or a certificate-bound subject or actor token without its client certificate. |
-| `invalid_target`       | A requested `resource` or `audience` that the application or its token exchange policy does not allow, or a `resource` that is not an absolute URI without a fragment.                                                                                                                                                                                                                                                                                                             |
-| `invalid_dpop_proof`   | A DPoP-bound subject or actor token without a DPoP proof made with its key.                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `invalid_scope`        | Requested scopes that the subject token was not granted.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `interaction_required` | For native SSO, an application that asks the end-user for consent, as it does when it does not bypass the approval prompt.                                                                                                                                                                                                                                                                                                                                                         |
-| `invalid_grant`        | A client not allowed to use the token exchange grant, or, for native SSO, a device secret that does not match the ID token or a single sign-on session that has ended.                                                                                                                                                                                                                                                                                                             |
+| Error                  | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+|------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `invalid_request`      | The request is invalid: a subject or actor token that is missing, unknown, expired or cannot be verified, tokens of an application the policy does not list, an actor or a requested token type the policy does not allow, a requested token type CAS cannot issue to the application, an ID token requested without the `openid` scope, a refresh token as subject token that the policy does not allow or that was issued to another application, no actor token when the token exchange policy requires one, or a certificate-bound subject or actor token without its client certificate. |
+| `invalid_target`       | A requested `resource` or `audience` that the application or its token exchange policy does not allow, a `resource` that is not an absolute URI without a fragment, or, when refreshing a refresh token issued by a token exchange, a `resource` outside the targets of the exchange.                                                                                                                                                                                                                                                                                                         |
+| `invalid_dpop_proof`   | A DPoP-bound subject or actor token without a DPoP proof made with its key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `invalid_scope`        | Requested scopes that the subject token was not granted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `interaction_required` | For native SSO, an application that asks the end-user for consent, as it does when it does not bypass the approval prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `invalid_grant`        | A client not allowed to use the token exchange grant, or, for native SSO, a device secret that does not match the ID token or a single sign-on session that has ended.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Delegation vs. Impersonation
 

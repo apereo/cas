@@ -5,6 +5,7 @@ import org.apereo.cas.services.ServicesManager;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
+import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
 import org.apereo.cas.ticket.registry.TicketRegistry;
 import org.apereo.cas.token.JwtBuilder;
 import lombok.AccessLevel;
@@ -30,6 +31,11 @@ public class OAuth20TokenExchangeResolution {
      * Access tokens, by the identifier or JWT the request presented.
      */
     public static final String ACCESS_TOKEN = "accessToken";
+
+    /**
+     * Refresh tokens, by the identifier or JWT the request presented.
+     */
+    public static final String REFRESH_TOKEN = "refreshToken";
 
     /**
      * Registered services, by client id.
@@ -99,6 +105,22 @@ public class OAuth20TokenExchangeResolution {
             throws Throwable {
         return Objects.requireNonNull(resolve(ACCESS_TOKEN, token,
             () -> OAuth20Utils.resolveAccessToken(ticketRegistry, accessTokenJwtBuilder, token)));
+    }
+
+    /**
+     * Resolve a refresh token once per request; see {@link OAuth20Utils#resolveRefreshToken}.
+     *
+     * @param ticketRegistry        the ticket registry
+     * @param accessTokenJwtBuilder the access token JWT builder
+     * @param token                 the identifier or JWT the request presented
+     * @return the refresh token
+     * @throws Throwable the throwable
+     */
+    public OAuth20RefreshToken refreshToken(final TicketRegistry ticketRegistry, final JwtBuilder accessTokenJwtBuilder,
+                                            final String token)
+            throws Throwable {
+        return Objects.requireNonNull(resolve(REFRESH_TOKEN, token,
+            () -> OAuth20Utils.resolveRefreshToken(ticketRegistry, accessTokenJwtBuilder, token)));
     }
 
     /**

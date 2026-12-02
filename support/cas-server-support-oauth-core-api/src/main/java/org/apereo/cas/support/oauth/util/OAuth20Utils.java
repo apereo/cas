@@ -22,6 +22,7 @@ import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidTargetExceptio
 import org.apereo.cas.support.oauth.web.OAuth20RequestParameterResolver;
 import org.apereo.cas.support.oauth.web.response.accesstoken.OAuth20TokenGeneratedResult;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
+import org.apereo.cas.ticket.InvalidTicketException;
 import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.Ticket;
 import org.apereo.cas.ticket.TransientSessionTicket;
@@ -857,6 +858,30 @@ public class OAuth20Utils {
             throw new IllegalArgumentException("Token cannot be verified or names no access token");
         }
         return ticketRegistry.getTicket(accessTokenId, OAuth20AccessToken.class);
+    }
+
+    /**
+     * Resolve the refresh token CAS keeps for a token a client presents: the identifier of the refresh token, or the JWT
+     * CAS issued for it, read as the refresh token grant reads it. A refresh token that is unknown or has expired is
+     * refused.
+     *
+     * @param ticketRegistry        the ticket registry
+     * @param accessTokenJwtBuilder the access token JWT builder
+     * @param token                 the token as presented
+     * @return the refresh token
+     */
+    public static OAuth20RefreshToken resolveRefreshToken(final TicketRegistry ticketRegistry,
+                                                          final JwtBuilder accessTokenJwtBuilder,
+                                                          final String token) {
+        val refreshTokenId = OAuth20JwtAccessTokenEncoder.toDecodableCipher(accessTokenJwtBuilder).decode(token);
+        if (StringUtils.isBlank(refreshTokenId)) {
+            throw new IllegalArgumentException("Token cannot be verified or names no refresh token");
+        }
+        val refreshToken = ticketRegistry.getTicket(refreshTokenId, OAuth20RefreshToken.class);
+        if (refreshToken == null || refreshToken.isExpired()) {
+            throw new InvalidTicketException(refreshTokenId);
+        }
+        return refreshToken;
     }
 
     /**

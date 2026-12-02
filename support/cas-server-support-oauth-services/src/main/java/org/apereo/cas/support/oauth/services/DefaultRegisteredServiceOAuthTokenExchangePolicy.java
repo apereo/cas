@@ -63,6 +63,8 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
 
     private boolean requireActorToken;
 
+    private boolean allowRefreshTokenSubject;
+
     @DurationCapable
     private @Nullable String maxTimeToLive;
 
@@ -157,5 +159,10 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
     @Override
     public boolean requiresActorToken() {
         return requireActorToken;
+    }
+
+    @Override
+    public boolean allowsRefreshTokenSubject() {
+        return allowRefreshTokenSubject;
     }
 }

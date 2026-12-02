@@ -247,6 +247,60 @@ class OAuth20TokenExchangeGrantTypeTokenRequestValidatorTests extends AbstractOA
     }
 
     @Test
+    void verifyRefreshTokenSubjectNeedsPolicyAndOwnClient() throws Throwable {
+        val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        val otherService = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        val refreshToken = addRefreshToken(RegisteredServiceTestUtils.getPrincipal(), service);
+        val otherRefreshToken = addRefreshToken(RegisteredServiceTestUtils.getPrincipal(), otherService);
+
+        authenticateClient(service.getClientId());
+        request.addParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN, refreshToken.getId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType());
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        service.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+            .setAllowRefreshTokenSubject(true)
+            .setAllowedSubjectClientIds(Set.of(otherService.getClientId())));
+        servicesManager.save(service);
+        assertTrue(validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.SUBJECT_TOKEN, otherRefreshToken.getId());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        request.setParameter(OAuth20Constants.SUBJECT_TOKEN, UUID.randomUUID().toString());
+        assertThrows(InvalidTicketException.class, () -> validator.validate(request, response));
+    }
+
+    @Test
+    void verifyRefreshTokenIssuedOnlyToApplicationsGivenRefreshTokens() throws Throwable {
+        val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        val subjectToken = getAccessToken(service.getServiceId(), service.getClientId());
+        ticketRegistry.addTicket(subjectToken);
+
+        authenticateClient(service.getClientId());
+        request.addParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN, subjectToken.getId());
+        request.addParameter(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+        request.addParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType());
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        service.setGenerateRefreshToken(true);
+        servicesManager.save(service);
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(request, response));
+
+        service.setSupportedGrantTypes(new HashSet<>(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE.getType(),
+            OAuth20GrantTypes.REFRESH_TOKEN.getType())));
+        servicesManager.save(service);
+        assertTrue(validator.validate(request, response));
+    }
+
+    @Test
     void verifyActorTokensOfAnotherClientNeedPolicy() throws Throwable {
         val service = addRegisteredService(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE),
             UUID.randomUUID().toString(), UUID.randomUUID().toString());

@@ -109,6 +109,24 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   applied by the generator's `limitExpirationToTokenExchangePolicy` to exchanged access tokens and, in
   `generateRefreshToken` for the token exchange grant, to the native SSO refresh token, through the same
   `limitExpiration` as the subject cap; exchanged ID tokens follow the access token.
+- Refresh tokens in token exchange (RFC 8693 section 3). As subject: only the client's own, only with the requester's
+  `allowRefreshTokenSubject` (`allowsRefreshTokenSubject()`, not a bean getter; `verifyRefreshTokenSubject` runs before
+  `verifySubjectClient`, so `allowedSubjectClientIds` never extends to them); resolved by
+  `OAuth20Utils.resolveRefreshToken` (JWT decoded as the refresh grant does) through `OAuth20TokenExchangeResolution`.
+  The exchange path takes the subject as `OAuth20Token` (`determineActor`, `keepUserAuthentication`, the scope filter's
+  five-argument `filter`). The access token factory copies `authorization_details` from the token it is given
+  (`OAuth20Utils.getAuthorizationDetails`: codes and refresh tokens), so `exchangeTokenForAccessToken` clears them on
+  the exchanged token: exchanged tokens carry none. As issued token: `isIssuableTokenType` needs `generateRefreshToken` and the refresh grant;
+  `exchangeTokenForRefreshToken` builds it like an exchanged access token (`buildExchangedAuthentication`), with the
+  targets as audience and both caps, refuses a stateless registry (compact tickets drop `act`), and the response is the
+  RFC shape (`buildRefreshTokenResponseModelForTokenExchange`: `access_token`, `N_A`, no `refresh_token` member). Such a
+  refresh token is recognized by its authentication's `grant_type` (token exchange), which rotation hands on
+  (`isExchangedRefreshToken`); it carries the exchange's requested resources (the extractor sets the context's
+  `resources`), so the refresh grant's `narrowRequestedResources` holds requests to them. The refresh grant keeps its
+  audience and expiry on refreshed and replacement tokens (`keepExchangedRefreshTokenLimits`; a request naming other
+  resources narrows the access token's audience to them only when they are among the targets, checked by
+  `verifyExchangedRefreshTokenTargets` before the refresh token is consumed, else `invalid_target`) and records them under it (`recordTokensRefreshedFromExchange`, which also links a
+  renewed refresh token's record both ways), so revoking the subject still reaches them.
 - Token exchange policy patterns match the whole value: resources and client-id lists case-sensitively
   (`RegisteredServiceOAuthResourceMatcher`), `allowedAudience`, the token-type lists and `requiredActorTokenAttributes`
   ignoring case (the policy's `matches`); never `RegexUtils.find`. Every requested audience must match.

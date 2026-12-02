@@ -22,6 +22,8 @@ import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.services.RegisteredServiceOAuthTokenExchangePolicy;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.validator.token.OAuth20ExpiredTokenException;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestException;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidTargetException;
 import org.apereo.cas.support.oauth.validator.token.device.InvalidOAuth20DeviceTokenException;
 import org.apereo.cas.support.oauth.validator.token.device.ThrottledOAuth20DeviceUserCodeApprovalException;
 import org.apereo.cas.support.oauth.validator.token.device.UnapprovedOAuth20DeviceUserCodeException;
@@ -213,11 +215,13 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             return generateAccessTokenForTokenExchange(tokenRequestContext);
         }
 
+        verifyExchangedRefreshTokenTargets(tokenRequestContext);
         consumeOAuthCode(tokenRequestContext);
         consumeRefreshToken(tokenRequestContext);
         val authentication = finalizeAuthentication(tokenRequestContext, prepareAuthentication(tokenRequestContext));
         LOGGER.debug("Creating access token for [{}]", tokenRequestContext);
         val accessToken = createAccessToken(tokenRequestContext, authentication);
+        keepExchangedRefreshTokenLimits(tokenRequestContext, accessToken);
         val addedAccessToken = addAccessToken(tokenRequestContext, accessToken);
         val refreshToken = FunctionUtils.doIf(tokenRequestContext.isGenerateRefreshToken(),
             Unchecked.supplier(() -> generateRefreshToken(tokenRequestContext, accessToken.getId())),
@@ -225,6 +229,8 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
                 LOGGER.debug("Service [{}] is not able/allowed to receive refresh tokens", tokenRequestContext.getService());
                 return null;
             }).get();
+        recordTokensRefreshedFromExchange(tokenRequestContext,
+            isAccessTokenStored(tokenRequestContext, accessToken) ? addedAccessToken : null, refreshToken);
         if (isAccessTokenStored(tokenRequestContext, accessToken) || isCodeTokenConsumed(tokenRequestContext) || refreshToken != null) {
             updateTicketGrantingTicket(tokenRequestContext.getTicketGrantingTicket());
         }
@@ -275,20 +281,69 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
      * subject token, so that they are found without searching the registry, in a record that lasts as long as the
      * latest of them, which is no longer than the subject token. The record names no service, so it is never counted
      * among the tickets of an application, as the maximum number of active access tokens counts them. A subject that is
-     * not an access token kept by CAS, as the ID token of native SSO, records nothing.
+     * not an access or refresh token kept by CAS, as the ID token of native SSO, records nothing.
      */
     private void recordTokensExchangedFromSubject(final AccessTokenRequestContext tokenRequestContext,
-                                                  final OAuth20AccessToken subjectToken,
+                                                  final OAuth20Token subjectToken,
                                                   @Nullable final Ticket accessToken,
                                                   @Nullable final Ticket refreshToken)
             throws Throwable {
         val subjectTokenType = tokenRequestContext.getSubjectTokenType();
-        val exchangedTokens = Stream.of(accessToken, refreshToken).filter(Objects::nonNull).toList();
-        if ((subjectTokenType != OAuth20TokenExchangeTypes.ACCESS_TOKEN && subjectTokenType != OAuth20TokenExchangeTypes.JWT)
-            || exchangedTokens.isEmpty()) {
+        if (subjectTokenType == OAuth20TokenExchangeTypes.ACCESS_TOKEN || subjectTokenType == OAuth20TokenExchangeTypes.JWT
+            || subjectTokenType == OAuth20TokenExchangeTypes.REFRESH_TOKEN) {
+            recordExchangedTokens(subjectToken.getId(), Stream.of(accessToken, refreshToken).filter(Objects::nonNull).toList());
+        }
+    }
+
+    /*
+     * Tokens issued by the refresh token grant stay within reach of revocation when the refresh token was exchanged, or
+     * tokens were exchanged from it. For a refresh token that a token exchange issued, the access token is recorded under
+     * it, so that revoking the subject token reaches it whether or not refresh tokens track their access tokens. A
+     * rotated refresh token is replaced by a new one, which acts on the same grant: the record of the old refresh token
+     * names the new one, so revoking what the old one was exchanged from reaches it, and the record of the new one names
+     * what the old one's named, so revoking the new one reaches the tokens exchanged from the old one.
+     */
+    private void recordTokensRefreshedFromExchange(final AccessTokenRequestContext tokenRequestContext,
+                                                   @Nullable final Ticket accessToken,
+                                                   @Nullable final Ticket refreshToken)
+            throws Throwable {
+        val presentedRefreshToken = tokenRequestContext.getToken();
+        if (!tokenRequestContext.isRefreshToken() || presentedRefreshToken == null || presentedRefreshToken.isStateless()) {
             return;
         }
-        val recordId = OAuth20Utils.getExchangedTokensTicketId(subjectToken.getId());
+        val existingRecord = ticketRegistry.getTicket(OAuth20Utils.getExchangedTokensTicketId(presentedRefreshToken.getId()))
+            instanceof final TransientSessionTicket ticket ? ticket : null;
+        val exchanged = isExchangedRefreshToken(presentedRefreshToken);
+        if (existingRecord == null && !exchanged) {
+            return;
+        }
+        val replacementRefreshToken = tokenRequestContext.isExpireOldRefreshToken() ? refreshToken : null;
+        if (replacementRefreshToken != null && existingRecord != null) {
+            val recordedTokens = Objects.requireNonNullElseGet(existingRecord.getProperty(OAuth20Utils.EXCHANGED_TOKENS, List.class), List::of)
+                .stream()
+                .map(token -> ticketRegistry.getTicket(token.toString()))
+                .filter(Objects::nonNull)
+                .toList();
+            recordExchangedTokens(replacementRefreshToken.getId(), recordedTokens);
+        }
+        val issuedTokens = new ArrayList<Ticket>();
+        if (exchanged && accessToken != null) {
+            issuedTokens.add(accessToken);
+        }
+        if (replacementRefreshToken != null) {
+            issuedTokens.add(replacementRefreshToken);
+        }
+        recordExchangedTokens(presentedRefreshToken.getId(), issuedTokens);
+    }
+
+    /*
+     * Record tokens under the token they were exchanged from, in a record that lasts as long as the latest of them.
+     */
+    private void recordExchangedTokens(final String sourceTokenId, final List<? extends Ticket> tokens) throws Throwable {
+        if (tokens.isEmpty()) {
+            return;
+        }
+        val recordId = OAuth20Utils.getExchangedTokensTicketId(sourceTokenId);
         val recorded = new ArrayList<String>();
         val expirationTimes = new ArrayList<ZonedDateTime>();
         val existingRecord = ticketRegistry.getTicket(recordId) instanceof final TransientSessionTicket ticket ? ticket : null;
@@ -297,8 +352,10 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
                 .forEach(token -> recorded.add(token.toString()));
             FunctionUtils.doIfNotNull(existingRecord.getExpirationPolicy().toMaximumExpirationTime(existingRecord), expirationTimes::add);
         }
-        exchangedTokens.forEach(token -> {
-            recorded.add(token.getId());
+        tokens.forEach(token -> {
+            if (!recorded.contains(token.getId())) {
+                recorded.add(token.getId());
+            }
             FunctionUtils.doIfNotNull(token.getExpirationPolicy().toMaximumExpirationTime(token), expirationTimes::add);
         });
         val expirationPolicy = expirationTimes
@@ -317,7 +374,69 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             val factory = (TransientSessionTicketFactory) ticketFactory.get(TransientSessionTicket.class);
             ticketRegistry.addTicket(factory.create(recordId, properties));
         }
-        LOGGER.debug("Recorded the tokens [{}] as exchanged from [{}]", recorded, subjectToken.getId());
+        LOGGER.debug("Recorded the tokens [{}] as exchanged from [{}]", recorded, sourceTokenId);
+    }
+
+    /*
+     * Whether a token exchange issued the refresh token, or the refresh token it replaced: its authentication is the one
+     * the exchange built, with the token exchange grant type. Rotation hands that authentication on.
+     */
+    private static boolean isExchangedRefreshToken(@Nullable final Ticket token) {
+        if (token instanceof final OAuth20RefreshToken refreshToken) {
+            val authentication = refreshToken.getAuthentication();
+            return authentication != null && authentication.getAttributes().getOrDefault(OAuth20Constants.GRANT_TYPE, List.of())
+                .contains(OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        }
+        return false;
+    }
+
+    /*
+     * A refresh token that a token exchange issued keeps the limits of the exchange through the refresh token grant: the
+     * tokens issued from it, and the refresh token that replaces it, have its audience and expire no later than it does,
+     * so refreshing neither widens the audience nor extends the validity of the subject token. Resources requested with
+     * the refresh token grant (RFC 8707, section 2.2) may only narrow the audience of the access token to some of the
+     * targets of the exchange (see verifyExchangedRefreshTokenTargets); the replacement refresh token keeps them all. Its
+     * actor is kept on its authentication, which the refresh token grant starts from.
+     */
+    private static void keepExchangedRefreshTokenLimits(final AccessTokenRequestContext tokenRequestContext, final OAuth20Token token) {
+        if (tokenRequestContext.isRefreshToken() && isExchangedRefreshToken(tokenRequestContext.getToken())) {
+            val refreshToken = (OAuth20RefreshToken) tokenRequestContext.getToken();
+            val requestedTargets = token instanceof OAuth20AccessToken ? getRequestedTargets(tokenRequestContext) : new LinkedHashSet<String>();
+            if (!requestedTargets.isEmpty()) {
+                token.setAudience(requestedTargets);
+            } else if (!refreshToken.getAudience().isEmpty()) {
+                token.setAudience(refreshToken.getAudience());
+            }
+            FunctionUtils.doIfNotNull(refreshToken.getExpirationPolicy().toMaximumExpirationTime(refreshToken),
+                expiration -> limitExpiration(token, expiration));
+        }
+    }
+
+    /*
+     * Resources requested with the refresh token grant for a refresh token that a token exchange issued must be among the
+     * targets of the exchange, or the request is refused with invalid_target before the refresh token is consumed: the
+     * token exchange policy, not the application, decided what the refresh token was issued for.
+     */
+    private static void verifyExchangedRefreshTokenTargets(final AccessTokenRequestContext tokenRequestContext) {
+        if (tokenRequestContext.isRefreshToken() && isExchangedRefreshToken(tokenRequestContext.getToken())) {
+            val refreshToken = (OAuth20RefreshToken) tokenRequestContext.getToken();
+            val requestedTargets = getRequestedTargets(tokenRequestContext);
+            if (!refreshToken.getAudience().containsAll(requestedTargets)) {
+                throw new OAuth20InvalidTargetException("Requested resource %s is not among the targets of the exchanged refresh token %s"
+                    .formatted(requestedTargets, refreshToken.getId()));
+            }
+        }
+    }
+
+    /*
+     * The resources a refresh token grant request narrows the token to: those it names, when they differ from the
+     * resources the refresh token carries, which a request that names none is given.
+     */
+    private static Set<String> getRequestedTargets(final AccessTokenRequestContext tokenRequestContext) {
+        val requestedResources = tokenRequestContext.getResources();
+        return requestedResources.equals(tokenRequestContext.getToken().getResources())
+            ? new LinkedHashSet<>()
+            : new LinkedHashSet<>(requestedResources);
     }
 
     protected Authentication finalizeAuthentication(final AccessTokenRequestContext tokenRequestContext,
@@ -329,8 +448,9 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
      * Generate the tokens of a token exchange. An access token, as an identifier or as a JWT, is stored; a refresh token is
      * issued with it only when the request asks for one, as native SSO does for applications given refresh tokens, with
      * the scopes of the exchanged token and in the single sign-on session of the subject token, so that it ends with that
-     * session. An ID token is built from an access token of the response type {@code id_token}, which is not issued, so it
-     * is neither stored nor counted among the active tokens of the session.
+     * session. A refresh token requested as the issued token is built as an exchanged access token is, and stored; no
+     * access token is issued with it. An ID token is built from an access token of the response type {@code id_token},
+     * which is not issued, so it is neither stored nor counted among the active tokens of the session.
      *
      * @param tokenRequestContext the token request context
      * @return the tokens
@@ -338,9 +458,9 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
      */
     protected AccessAndRefreshTokens generateAccessTokenForTokenExchange(final AccessTokenRequestContext tokenRequestContext) throws Throwable {
         val targetService = Objects.requireNonNullElseGet(tokenRequestContext.getTokenExchangeResource(), tokenRequestContext::getService);
+        val subjectToken = (OAuth20Token) Objects.requireNonNull(tokenRequestContext.getSubjectToken());
         return switch (tokenRequestContext.getRequestedTokenType()) {
             case ACCESS_TOKEN, JWT -> {
-                val subjectToken = (OAuth20AccessToken) tokenRequestContext.getSubjectToken();
                 val exchangedAccessToken = exchangeTokenForAccessToken(targetService, subjectToken,
                     tokenRequestContext, OAuth20ResponseTypes.NONE);
                 val addedAccessToken = addAccessToken(tokenRequestContext, exchangedAccessToken);
@@ -354,8 +474,13 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
                     isAccessTokenStored(tokenRequestContext, exchangedAccessToken) ? addedAccessToken : null, refreshToken);
                 yield new AccessAndRefreshTokens(addedAccessToken, refreshToken);
             }
+            case REFRESH_TOKEN -> {
+                val refreshToken = exchangeTokenForRefreshToken(targetService, subjectToken, tokenRequestContext);
+                updateTicketGrantingTicket(tokenRequestContext.getTicketGrantingTicket());
+                recordTokensExchangedFromSubject(tokenRequestContext, subjectToken, null, refreshToken);
+                yield new AccessAndRefreshTokens(null, refreshToken);
+            }
             default -> {
-                val subjectToken = (OAuth20AccessToken) tokenRequestContext.getSubjectToken();
                 val exchangedAccessToken = exchangeTokenForAccessToken(targetService, subjectToken,
                     tokenRequestContext, OAuth20ResponseTypes.ID_TOKEN);
                 yield new AccessAndRefreshTokens(exchangedAccessToken, null);
@@ -412,7 +537,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
      * @param tokenRequestContext     the token request context
      */
     protected void keepUserAuthentication(final AuthenticationBuilder exchangedAuthentication,
-                                          final OAuth20AccessToken subjectToken,
+                                          final OAuth20Token subjectToken,
                                           final AccessTokenRequestContext tokenRequestContext) {
         val ticketGrantingTicket = tokenRequestContext.getTicketGrantingTicket();
         val userAuthentication = ticketGrantingTicket instanceof final AuthenticationAwareTicket aat && !ticketGrantingTicket.isExpired()
@@ -433,34 +558,18 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
     }
 
     private OAuth20AccessToken exchangeTokenForAccessToken(final Service service,
-                                                           final OAuth20AccessToken accessToken,
+                                                           final OAuth20Token accessToken,
                                                            final AccessTokenRequestContext tokenRequestContext,
                                                            final OAuth20ResponseTypes responseType)
             throws Throwable {
-        val scopes = new HashSet<>(tokenRequestContext.getScopes());
-        scopes.retainAll(accessToken.getScopes());
-        scopes.retainAll(tokenRequestContext.getRegisteredService().getScopes());
-
-        val credential = new BasicIdentifiableCredential(accessToken.getAuthentication().getPrincipal().getId());
-        var resolvedPrincipal = principalResolver.resolve(credential);
-        if (resolvedPrincipal instanceof NullPrincipal) {
-            resolvedPrincipal = accessToken.getAuthentication().getPrincipal();
-        }
-        val exchangedPrincipal = profileScopeToAttributesFilter.filter(service, resolvedPrincipal,
-            tokenRequestContext.getRegisteredService(), scopes, accessToken);
-
-        val exchangedAuthentication = DefaultAuthenticationBuilder.newInstance(exchangedPrincipal)
-            .addAttribute(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
-        keepUserAuthentication(exchangedAuthentication, accessToken, tokenRequestContext);
-        bindProofOfPossession(exchangedAuthentication, tokenRequestContext);
-        determineActor(accessToken, tokenRequestContext)
-            .ifPresent(actor -> exchangedAuthentication.addAttribute(OAuth20Constants.CLAIM_ACT, actor));
+        val scopes = determineExchangedScopes(accessToken, tokenRequestContext);
+        val exchangedAuthentication = buildExchangedAuthentication(service, accessToken, scopes, tokenRequestContext);
         val accessTokenFactory = (OAuth20AccessTokenFactory) ticketFactory.get(OAuth20AccessToken.class);
         val ticketGrantingTicket = tokenRequestContext.getTicketGrantingTicket() == null || tokenRequestContext.getTicketGrantingTicket().isExpired()
             ? null : tokenRequestContext.getTicketGrantingTicket();
         val exchangedToken = accessTokenFactory.create(
             service,
-            exchangedAuthentication.build(),
+            exchangedAuthentication,
             ticketGrantingTicket,
             scopes,
             accessToken,
@@ -468,6 +577,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
             accessToken.getClaims(),
             responseType,
             OAuth20GrantTypes.TOKEN_EXCHANGE);
+        exchangedToken.setAuthorizationDetails(new ArrayList<>());
         limitExpirationToSubjectToken(exchangedToken, accessToken);
         limitExpirationToTokenExchangePolicy(exchangedToken, tokenRequestContext);
         if (!tokenRequestContext.getTokenExchangeTargets().isEmpty()) {
@@ -475,6 +585,89 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
         }
         customizeAccessToken(tokenRequestContext, exchangedToken);
         return exchangedToken;
+    }
+
+    /*
+     * Issue a refresh token as the token of a token exchange (RFC 8693, section 3), as an exchanged access token is built:
+     * the same principal, user authentication, proof of possession and actor, with the scopes of the subject token the
+     * request and the application allow. It keeps the exchanged audience and the requested resources, which the refresh
+     * token grant narrows requests to (RFC 8707, section 2.2), and it expires no later than the subject token and within
+     * the maximum time to live of the token exchange policy; the refresh token grant keeps those limits for the tokens
+     * issued from it. A stateless ticket registry cannot keep what such a refresh token carries, its actor and the record
+     * that revokes it with its subject, so no refresh token is issued there.
+     */
+    private Ticket exchangeTokenForRefreshToken(final Service service,
+                                                final OAuth20Token subjectToken,
+                                                final AccessTokenRequestContext tokenRequestContext)
+            throws Throwable {
+        val scopes = determineExchangedScopes(subjectToken, tokenRequestContext);
+        val exchangedAuthentication = buildExchangedAuthentication(service, subjectToken, scopes, tokenRequestContext);
+        val refreshTokenFactory = (OAuth20RefreshTokenFactory) ticketFactory.get(OAuth20RefreshToken.class);
+        val ticketGrantingTicket = tokenRequestContext.getTicketGrantingTicket() == null || tokenRequestContext.getTicketGrantingTicket().isExpired()
+            ? null : tokenRequestContext.getTicketGrantingTicket();
+        val refreshToken = refreshTokenFactory.create(
+            service,
+            exchangedAuthentication,
+            ticketGrantingTicket,
+            scopes,
+            tokenRequestContext.getResources(),
+            tokenRequestContext.getRegisteredService().getClientId(),
+            null,
+            subjectToken.getClaims(),
+            OAuth20ResponseTypes.NONE,
+            OAuth20GrantTypes.TOKEN_EXCHANGE);
+        if (!tokenRequestContext.getTokenExchangeTargets().isEmpty()) {
+            refreshToken.setAudience(tokenRequestContext.getTokenExchangeTargets());
+        }
+        limitExpirationToSubjectToken(refreshToken, subjectToken);
+        limitExpirationToTokenExchangePolicy(refreshToken, tokenRequestContext);
+        if (refreshToken.getExpirationPolicy().getTimeToLive() <= 0) {
+            throw new OAuth20InvalidRequestException("No refresh token can be issued to client %s by the token exchange"
+                .formatted(tokenRequestContext.getRegisteredService().getClientId()));
+        }
+        val addedRefreshToken = Objects.requireNonNull(addTicketToRegistry(refreshToken));
+        if (addedRefreshToken.isStateless()) {
+            throw new OAuth20InvalidRequestException("A token exchange cannot issue refresh tokens with a stateless ticket registry");
+        }
+        return addedRefreshToken;
+    }
+
+    /*
+     * The scopes of an exchanged token: those requested, within the scopes of the subject token and of the application.
+     */
+    private static Set<String> determineExchangedScopes(final OAuth20Token subjectToken,
+                                                        final AccessTokenRequestContext tokenRequestContext) {
+        val scopes = new HashSet<>(tokenRequestContext.getScopes());
+        scopes.retainAll(subjectToken.getScopes());
+        scopes.retainAll(tokenRequestContext.getRegisteredService().getScopes());
+        return scopes;
+    }
+
+    /*
+     * The authentication of an exchanged token: the principal of the subject token, resolved again and filtered by the
+     * scopes and the application, how the user signed in, the token exchange grant type, the proof of possession of the
+     * request and the actor.
+     */
+    private Authentication buildExchangedAuthentication(final Service service,
+                                                        final OAuth20Token subjectToken,
+                                                        final Set<String> scopes,
+                                                        final AccessTokenRequestContext tokenRequestContext)
+            throws Throwable {
+        val credential = new BasicIdentifiableCredential(subjectToken.getAuthentication().getPrincipal().getId());
+        var resolvedPrincipal = principalResolver.resolve(credential);
+        if (resolvedPrincipal instanceof NullPrincipal) {
+            resolvedPrincipal = subjectToken.getAuthentication().getPrincipal();
+        }
+        val exchangedPrincipal = profileScopeToAttributesFilter.filter(service, resolvedPrincipal,
+            tokenRequestContext.getRegisteredService(), scopes, subjectToken);
+
+        val exchangedAuthentication = DefaultAuthenticationBuilder.newInstance(exchangedPrincipal)
+            .addAttribute(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType());
+        keepUserAuthentication(exchangedAuthentication, subjectToken, tokenRequestContext);
+        bindProofOfPossession(exchangedAuthentication, tokenRequestContext);
+        determineActor(subjectToken, tokenRequestContext)
+            .ifPresent(actor -> exchangedAuthentication.addAttribute(OAuth20Constants.CLAIM_ACT, actor));
+        return exchangedAuthentication.build();
     }
 
     /**
@@ -486,7 +679,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
      * @param tokenRequestContext the token request context
      * @return the actor claim, if any
      */
-    protected Optional<Object> determineActor(final OAuth20AccessToken subjectToken,
+    protected Optional<Object> determineActor(final OAuth20Token subjectToken,
                                               final AccessTokenRequestContext tokenRequestContext) {
         val priorActor = Optional.ofNullable(subjectToken.getAuthentication())
             .map(authentication -> authentication.getAttributes().get(OAuth20Constants.CLAIM_ACT))
@@ -509,7 +702,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
      * @param exchangedToken the exchanged token
      * @param subjectToken   the subject token
      */
-    protected void limitExpirationToSubjectToken(final OAuth20AccessToken exchangedToken, final OAuth20AccessToken subjectToken) {
+    protected void limitExpirationToSubjectToken(final OAuth20Token exchangedToken, final OAuth20Token subjectToken) {
         val subjectExpirationPolicy = subjectToken.getExpirationPolicy();
         val subjectExpiration = subjectExpirationPolicy == null ? null : subjectExpirationPolicy.toMaximumExpirationTime(subjectToken);
         FunctionUtils.doIfNotNull(subjectExpiration, expiration -> limitExpiration(exchangedToken, expiration));
@@ -517,9 +710,9 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
 
     /**
      * Limit the lifetime of a token issued by a token exchange to the maximum time to live of the token exchange policy
-     * of the requesting client, if it defines one: exchanged access tokens, and the refresh token of native SSO. An ID
-     * token issued by a token exchange follows the access token it is generated from. A value that names no positive
-     * duration, such as {@code 0}, {@code never}, {@code -1} or {@code infinite}, sets no limit.
+     * of the requesting client, if it defines one: exchanged access and refresh tokens, and the refresh token of native
+     * SSO. An ID token issued by a token exchange follows the access token it is generated from. A value that names no
+     * positive duration, such as {@code 0}, {@code never}, {@code -1} or {@code infinite}, sets no limit.
      *
      * @param token               the token issued by the token exchange
      * @param tokenRequestContext the token request context
@@ -674,6 +867,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
         if (tokenRequestContext.getGrantType() == OAuth20GrantTypes.TOKEN_EXCHANGE) {
             limitExpirationToTokenExchangePolicy(refreshToken, tokenRequestContext);
         }
+        keepExchangedRefreshTokenLimits(tokenRequestContext, refreshToken);
 
         if (refreshToken.getExpirationPolicy().getTimeToLive() > 0) {
             LOGGER.debug("Adding refresh token [{}] to the registry", refreshToken);
@@ -789,7 +983,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
         return new DeviceTokens(addedDeviceToken, addedDeviceUserCode);
     }
 
-    protected record AccessAndRefreshTokens(Ticket accessToken, Ticket refreshToken) {
+    protected record AccessAndRefreshTokens(@Nullable Ticket accessToken, @Nullable Ticket refreshToken) {
     }
 
     protected record DeviceTokens(Ticket deviceCode, Ticket userCode) {

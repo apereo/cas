@@ -743,6 +743,68 @@ class OAuth20AccessTokenEndpointControllerTests {
             }
         }
 
+        /**
+         * APP02 exchanges the token the user signed in with at APP01 for a refresh token of its own, with APP01 as the
+         * actor (RFC 8693, section 3). The refresh token is the issued token, and the access tokens APP02 refreshes from it
+         * keep the exchanged audience and actor. Revoking the user's token revokes the refresh token and what was
+         * refreshed from it.
+         */
+        @Test
+        void verifyRefreshTokenIssuedByTokenExchange() throws Throwable {
+            val suffix = RandomUtils.randomAlphabetic(6);
+            val app01 = getRegisteredService("APP01-" + suffix, OAuth20GrantTypes.AUTHORIZATION_CODE, OAuth20GrantTypes.CLIENT_CREDENTIALS);
+            val app02 = getRegisteredService("APP02-" + suffix, OAuth20GrantTypes.TOKEN_EXCHANGE, OAuth20GrantTypes.REFRESH_TOKEN);
+            app02.setGenerateRefreshToken(true);
+            app02.setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
+                .setAllowedSubjectClientIds(Set.of(app01.getClientId()))
+                .setAllowedActorClientIds(Set.of(app01.getClientId())));
+            servicesManager.save(app01, app02);
+
+            val code = addCode(CoreAuthenticationTestUtils.getPrincipal("user123"), app01);
+            val userToken = mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                    .queryParam(OAuth20Constants.CLIENT_ID, app01.getClientId())
+                    .queryParam(OAuth20Constants.CLIENT_SECRET, app01.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.AUTHORIZATION_CODE.getType())
+                    .queryParam(OAuth20Constants.REDIRECT_URI, app01.getServiceId())
+                    .queryParam(OAuth20Constants.CODE, code.getId()))
+                .andExpect(status().isOk())
+                .andReturn().getModelAndView().getModel().get(OAuth20Constants.ACCESS_TOKEN).toString();
+
+            val exchange = mvc.perform(exchangeRequest(app02, userToken, OAuth20TokenExchangeTypes.ACCESS_TOKEN,
+                    issueClientCredentialsToken(app01), OAuth20TokenExchangeTypes.REFRESH_TOKEN, app02.getClientId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issued_token_type").value(OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType()))
+                .andExpect(jsonPath("$.token_type").value(OAuth20Constants.TOKEN_TYPE_NOT_APPLICABLE))
+                .andExpect(jsonPath("$.refresh_token").doesNotExist())
+                .andReturn();
+            val refreshTokenId = JsonPath.read(exchange.getResponse().getContentAsString(), "$.access_token").toString();
+            val refreshToken = ticketRegistry.getTicket(refreshTokenId, OAuth20RefreshToken.class);
+            assertEquals(app02.getClientId(), refreshToken.getClientId());
+            assertEquals("user123", refreshToken.getAuthentication().getPrincipal().getId());
+
+            val refreshed = mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
+                    .param(OAuth20Constants.CLIENT_ID, app02.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, app02.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.REFRESH_TOKEN.getType())
+                    .queryParam(OAuth20Constants.REFRESH_TOKEN, refreshTokenId))
+                .andExpect(status().isOk())
+                .andReturn();
+            val accessTokenId = JsonPath.read(refreshed.getResponse().getContentAsString(), "$.access_token").toString();
+            val accessToken = ticketRegistry.getTicket(accessTokenId, OAuth20AccessToken.class);
+            assertEquals("user123", accessToken.getAuthentication().getPrincipal().getId());
+            assertEquals(Set.of(app02.getClientId()), accessToken.getAudience());
+            val actor = (Map) accessToken.getAuthentication().getAttributes().get(OAuth20Constants.CLAIM_ACT).getFirst();
+            assertEquals(app01.getClientId(), actor.get(OAuth20Constants.CLAIM_SUB));
+
+            mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.REVOCATION_URL)
+                    .param(OAuth20Constants.CLIENT_ID, app01.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, app01.getClientSecrets().getFirst().getValue())
+                    .param(OAuth20Constants.TOKEN, userToken))
+                .andExpect(status().isOk());
+            assertNull(ticketRegistry.getTicket(refreshTokenId));
+            assertNull(ticketRegistry.getTicket(accessTokenId));
+        }
+
         private String issueClientCredentialsToken(final OAuthRegisteredService service) throws Exception {
             val result = mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
                     .param(OAuth20Constants.CLIENT_ID, service.getClientId())
