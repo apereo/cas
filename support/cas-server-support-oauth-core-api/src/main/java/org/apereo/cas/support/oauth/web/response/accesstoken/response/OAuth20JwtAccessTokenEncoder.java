@@ -3,7 +3,6 @@ package org.apereo.cas.support.oauth.web.response.accesstoken.response;
 import module java.base;
 import org.apereo.cas.authentication.principal.Service;
 import org.apereo.cas.services.RegisteredService;
-import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.web.endpoints.OAuth20ConfigurationContext;
@@ -15,8 +14,6 @@ import org.apereo.cas.util.crypto.EncodableCipher;
 import lombok.Getter;
 import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
-import lombok.val;
-import org.apache.commons.lang3.StringUtils;
 
 /**
  * This is {@link OAuth20JwtAccessTokenEncoder}.
@@ -64,16 +61,9 @@ public class OAuth20JwtAccessTokenEncoder {
         final OAuth20AccessTokenResponseResult tokenResult,
         final OAuth20Token token,
         final String issuer) {
-        val cipher = new OAuth20JwtAccessTokenEncodableCipher(configurationContext, tokenResult.getRegisteredService(),
+        return new OAuth20JwtAccessTokenEncodableCipher(configurationContext, tokenResult.getRegisteredService(),
             token, tokenResult.getService(), issuer,
             tokenResult.getRequestedTokenType() == OAuth20TokenExchangeTypes.JWT);
-        if (tokenResult.getGrantType() == OAuth20GrantTypes.TOKEN_EXCHANGE && tokenResult.getRequestedTokenType() == OAuth20TokenExchangeTypes.JWT) {
-            val audience = Optional.ofNullable(tokenResult.getTokenExchangeAudience())
-                .or(() -> Optional.ofNullable(tokenResult.getTokenExchangeResource()).map(Service::getId))
-                .orElse(StringUtils.EMPTY);
-            cipher.setTokenAudience(audience);
-        }
-        return cipher;
     }
 
     /**
@@ -160,15 +150,8 @@ public class OAuth20JwtAccessTokenEncoder {
     public static EncodableCipher<String, String> toEncodableCipher(final OAuth20ConfigurationContext configurationContext,
                                                                     final OAuth20AccessTokenResponseResult tokenResult,
                                                                     final OAuth20Token token) {
-        val cipher = new OAuth20JwtAccessTokenEncodableCipher(configurationContext, tokenResult.getRegisteredService(),
+        return new OAuth20JwtAccessTokenEncodableCipher(configurationContext, tokenResult.getRegisteredService(),
             token, tokenResult.getService(), configurationContext.getCasProperties().getServer().getPrefix(),
             tokenResult.getRequestedTokenType() == OAuth20TokenExchangeTypes.JWT);
-        if (tokenResult.getGrantType() == OAuth20GrantTypes.TOKEN_EXCHANGE && tokenResult.getRequestedTokenType() == OAuth20TokenExchangeTypes.JWT) {
-            val audience = Optional.ofNullable(tokenResult.getTokenExchangeAudience())
-                .or(() -> Optional.ofNullable(tokenResult.getTokenExchangeResource()).map(Service::getId))
-                .orElse(StringUtils.EMPTY);
-            cipher.setTokenAudience(audience);
-        }
-        return cipher;
     }
 }

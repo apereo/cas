@@ -21,6 +21,11 @@ class HazelcastCoreRuntimeHintsTests {
     void verifyHints() throws Exception {
         val hints = new RuntimeHints();
         new HazelcastCoreRuntimeHints().registerHints(hints, getClass().getClassLoader());
+        for (val type : List.of(Properties.class, Hashtable.class)) {
+            val serializationHint = hints.reflection().getTypeHint(type);
+            assertNotNull(serializationHint);
+            assertTrue(serializationHint.hasJavaSerialization());
+        }
         assertTrue(RuntimeHintsPredicates.reflection().onType(ClusterProperty.class).test(hints));
         for (val name : List.of("CachedDataRecordWithStats", "CachedSimpleRecord")) {
             val type = Class.forName("com.hazelcast.map.impl.record." + name, false, getClass().getClassLoader());

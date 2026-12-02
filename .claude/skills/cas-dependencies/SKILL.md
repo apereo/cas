@@ -48,7 +48,9 @@ Gradle build logic, CI workflows and native images are in the `cas-build-ci` ski
   gets): WebAuthn gets it from Yubico's POM, `core-scripting` carries it for the `com.fasterxml.jackson.databind`
   default import of Groovy scripts, and `grouper` carries it because it excludes Jackson 2 core from grouperClient.
   Jackson 3 code that only needs `com.fasterxml.jackson.annotation` keeps getting `jackson-annotations` from `jackson`.
-  JMS is gone; WebSocket is the `springbootwebsocket` bundle (`qr-authentication`).
+  JMS is gone; WebSocket is the `springbootwebsocket` bundle (`qr-authentication`). The `springws` bundle excludes
+  `spring-jms` from `spring-ws-support`: InWebo uses HTTP SOAP transport, and retaining Spring JMS without the Jakarta
+  JMS API makes its unconditional runtime-hints registrar fail during AOT with a missing `ConnectionFactory`.
 - spring-messaging is the `springmessaging` bundle, not part of `spring` (which every module gets). `qr-authentication`
   (STOMP) and `pulsar-ticket-registry` declare it; it is appended (list at the end of `gradle/dependencies.gradle`) to
   the bundles that exclude it but need it: `springkafka`, `springcloudbus*`, `springintegrationamqp`, `springcloudvault`.

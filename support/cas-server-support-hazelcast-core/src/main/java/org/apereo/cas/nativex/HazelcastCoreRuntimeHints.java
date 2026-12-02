@@ -25,6 +25,7 @@ import org.springframework.aot.hint.RuntimeHints;
 public class HazelcastCoreRuntimeHints implements CasRuntimeHintsRegistrar {
     @Override
     public void registerHints(final @NonNull RuntimeHints hints, final @Nullable ClassLoader classLoader) {
+        registerSerializationHints(hints, Properties.class, Hashtable.class);
         registerReflectionHints(hints,
             List.of(
                 HazelcastProperty.class,

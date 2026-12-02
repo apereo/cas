@@ -450,6 +450,7 @@ async function initializeSsoSessionOperations() {
                 button: "#springSessionsButton",
                 label: `Looking up the Spring sessions of ${username}`,
                 failure: `The Spring sessions of ${username} could not be read`,
+                showing: () => $("#springSessionsCards").data("searched") ? `the Spring sessions of ${$("#springSessionsCards").data("searched")}` : null,
                 request: () => $.ajax({
                     url: `${CasActuatorEndpoints.sessions()}?username=${encodeURIComponent(username)}`,
                     type: "GET",
@@ -526,6 +527,7 @@ async function initializeSsoSessionOperations() {
                 button: "button[name=ssoSessionButton]",
                 label: `Looking up the single sign-on sessions of ${username}`,
                 failure: `The single sign-on sessions of ${username} could not be read`,
+                showing: () => $("#ssoSessionsCards").data("searched") ? `the single sign-on sessions of ${$("#ssoSessionsCards").data("searched")}` : null,
                 request: () => $.ajax({
                     url: `${CasActuatorEndpoints.ssoSessions()}/users/${encodeURIComponent(username)}`,
                     type: "GET",

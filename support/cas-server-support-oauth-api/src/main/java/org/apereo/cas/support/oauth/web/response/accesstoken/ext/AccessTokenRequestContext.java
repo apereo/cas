@@ -89,7 +89,12 @@ public class AccessTokenRequestContext implements Serializable {
 
     private final Service tokenExchangeResource;
 
-    private final String tokenExchangeAudience;
+    /**
+     * The target services a token exchange asks for (RFC 8693, section 2.1): every requested audience, then every requested
+     * resource. The exchanged token is issued for all of them.
+     */
+    @Builder.Default
+    private final Set<String> tokenExchangeTargets = new LinkedHashSet<>();
 
     @Builder.Default
     private final String codeChallengeMethod = "plain";

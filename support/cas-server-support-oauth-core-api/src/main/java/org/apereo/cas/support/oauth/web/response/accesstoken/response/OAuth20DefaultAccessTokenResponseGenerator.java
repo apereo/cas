@@ -8,6 +8,8 @@ import org.apereo.cas.authentication.principal.Principal;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
+import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestException;
 import org.apereo.cas.support.oauth.web.endpoints.OAuth20ConfigurationContext;
 import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.Ticket;
@@ -92,6 +94,9 @@ public class OAuth20DefaultAccessTokenResponseGenerator<T extends OAuth20Configu
     }
 
     protected Map<String, Object> getAccessTokenResponseModel(final OAuth20AccessTokenResponseResult result) {
+        if (result.getGrantType() == OAuth20GrantTypes.TOKEN_EXCHANGE && result.getRequestedTokenType() == OAuth20TokenExchangeTypes.REFRESH_TOKEN) {
+            return buildRefreshTokenResponseModelForTokenExchange(result);
+        }
         val model = new LinkedHashMap<String, Object>();
         val generatedToken = result.getGeneratedToken();
         generatedToken.getAccessToken()
@@ -130,6 +135,34 @@ public class OAuth20DefaultAccessTokenResponseGenerator<T extends OAuth20Configu
                 model.put(OAuth20Constants.REFRESH_TOKEN, encodedRefreshToken);
             }
         });
+        return model;
+    }
+
+    /**
+     * Build the response of a token exchange that issues a refresh token (RFC 8693, section 2.2.1): the refresh token is
+     * the issued token, carried in {@code access_token} with the token type {@code N_A}, as it is not an access token,
+     * and its own lifetime. No access token is issued with it.
+     *
+     * @param result the result
+     * @return the response model
+     */
+    protected Map<String, Object> buildRefreshTokenResponseModelForTokenExchange(final OAuth20AccessTokenResponseResult result) {
+        val ticket = result.getGeneratedToken().getRefreshToken()
+            .orElseThrow(() -> new OAuth20InvalidRequestException("No refresh token is issued for the token exchange"));
+        val refreshToken = Objects.requireNonNull(resolveToken(ticket, OAuth20RefreshToken.class));
+        val encodedRefreshToken = encodeOAuthToken(refreshToken, result);
+        val model = new LinkedHashMap<String, Object>();
+        model.put(OAuth20Constants.ACCESS_TOKEN, Strings.CI.equals(encodedRefreshToken, refreshToken.getId()) && ticket.isStateless()
+            ? ticket.getId() : encodedRefreshToken);
+        model.put(OAuth20Constants.ISSUED_TOKEN_TYPE, OAuth20TokenExchangeTypes.REFRESH_TOKEN.getType());
+        model.put(OAuth20Constants.TOKEN_TYPE, OAuth20Constants.TOKEN_TYPE_NOT_APPLICABLE);
+        val expiration = refreshToken.getExpirationPolicy().toMaximumExpirationTime(refreshToken);
+        if (expiration != null) {
+            model.put(OAuth20Constants.EXPIRES_IN, Math.max(0L, Duration.between(ZonedDateTime.now(Clock.systemUTC()), expiration).toSeconds()));
+        }
+        if (!refreshToken.getScopes().isEmpty()) {
+            model.put(OAuth20Constants.SCOPE, String.join(" ", refreshToken.getScopes()));
+        }
         return model;
     }
 
