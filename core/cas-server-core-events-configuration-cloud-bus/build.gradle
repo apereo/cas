@@ -10,5 +10,6 @@ dependencies {
     implementation libraries.springintegrationamqp
     implementation libraries.springcloudbus
 
+    testImplementation libraries.springcloudbusamqp
     testImplementation project(path: ":core:cas-server-core-util-api", configuration: "tests")
 }

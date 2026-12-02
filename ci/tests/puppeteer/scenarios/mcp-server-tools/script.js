@@ -288,6 +288,7 @@ async function failLogin(username, expectedStatus) {
     const expiration = JSON.parse((await callTool(MCP_ADMIN, sessionId, "explainExpiration", {service: "1001"})).text);
     assert(expiration.registeredService.id === 1001);
     assert(expiration.policies.some((policy) => policy.ticketType === "TicketGrantingTicket"));
+    assert(expiration.policies.every((policy) => policy.overriddenByApplication === false), JSON.stringify(expiration));
     const flow = JSON.parse((await callTool(MCP_ADMIN, sessionId, "describeLoginFlow", {})).text);
     assert(flow.flowId === "login" && flow.states.length > 0 && flow.flows.includes("logout"), JSON.stringify(flow));
     const startState = JSON.parse((await callTool(MCP_ADMIN, sessionId, "describeLoginFlow", {stateId: flow.startState})).text);

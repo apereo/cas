@@ -634,6 +634,10 @@ class CasMcpToolsTests extends BaseCasMcpTests {
         assertEquals(registeredService.getId(), Objects.requireNonNull(forService.registeredService()).id());
         val serviceTicket = forService.policies().stream().filter(policy -> "ServiceTicket".equals(policy.ticketType())).findFirst().orElseThrow();
         assertTrue(serviceTicket.overriddenByApplication(), serviceTicket::toString);
+        val ticketGrantingTicket = forService.policies().stream()
+            .filter(policy -> "TicketGrantingTicket".equals(policy.ticketType())).findFirst().orElseThrow();
+        assertFalse(ticketGrantingTicket.overriddenByApplication(), ticketGrantingTicket::toString);
+        assertFalse(ticketGrantingTicket.builder().isBlank());
         assertEquals(30L, serviceTicket.timeToLiveSeconds());
         assertEquals(forService.policies().size(), casTicketExpirationTools.explainExpiration(serviceUrl + "/app").policies().size());
         assertNotNull(casTicketExpirationTools.explainExpiration("https://unknown-" + UUID.randomUUID() + ".example.org").reason());

@@ -73,6 +73,14 @@ description: "Gradle build settings (configuration cache, Isolated Projects, bui
 
 ## Native images
 
+- Register Java serialization for both `Properties` and its serializable superclass `Hashtable` when Hazelcast
+  serializes `MapStoreConfig`; registering only `Properties` leaves `Hashtable.writeObject` unavailable. Verify with
+  a native serialization round trip, since checking the hint alone does not exercise superclass callbacks.
+- Jackson can invoke a default getter declared on an interface (`RegisteredServiceDefinition.getDescription`);
+  register that declaring method explicitly. Reflection metadata on concrete service classes alone did not cover it.
+- Spring Cloud Function 5.1 constructs its package-private `CollectionLimitModule` through `BeanUtils`; Cloud Bus
+  needs its declared constructor registered. Its hint test needs a transport starter, since the base Bus library
+  does not bring Spring Cloud Function onto the classpath.
 - Hibernate Validator 9.2 chooses Hibernate Accessor's class-file factory on Java 24+, which attempts to define
   `$$HibernateAccessor` classes at runtime and fails in native images. The native support module substitutes
   `AccessorFactory.classFile(AccessorConfiguration)` with the reflection factory, preserving the access configuration

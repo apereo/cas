@@ -5,6 +5,7 @@ import org.apereo.cas.authentication.principal.SimpleWebApplicationServiceImpl;
 import org.apereo.cas.services.BaseMappedAttributeReleasePolicy;
 import org.apereo.cas.services.BaseRegisteredService;
 import org.apereo.cas.services.CasRegisteredService;
+import org.apereo.cas.services.RegisteredServiceDefinition;
 import org.apereo.cas.services.ResourceBasedServiceRegistry;
 import org.apereo.cas.services.ServiceRegistry;
 import org.apereo.cas.services.ServiceRegistryInitializer;
@@ -32,6 +33,8 @@ class CasCoreServicesRuntimeHintsTests {
     void verifyHints() throws Exception {
         val hints = new RuntimeHints();
         new CasCoreServicesRuntimeHints().registerHints(hints, getClass().getClassLoader());
+        assertTrue(RuntimeHintsPredicates.reflection()
+            .onMethodInvocation(RegisteredServiceDefinition.class.getDeclaredMethod("getDescription")).test(hints));
         assertTrue(RuntimeHintsPredicates.reflection()
             .onMethodInvocation(BaseMappedAttributeReleasePolicy.class.getDeclaredMethod("setAllowedAttributes", Map.class)).test(hints));
         assertTrue(RuntimeHintsPredicates.reflection()

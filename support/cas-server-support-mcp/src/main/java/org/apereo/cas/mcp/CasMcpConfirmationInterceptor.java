@@ -1,10 +1,9 @@
 package org.apereo.cas.mcp;
 
 import module java.base;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonTypeName;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -158,20 +157,21 @@ public class CasMcpConfirmationInterceptor implements MethodInterceptor {
 
     /**
      * A form elicitation request. The MCP SDK's own form request declares its {@code mode} both as the type id of the
-     * elicitation request and as a property, which Jackson 3 refuses to write; this request carries the mode as its type
-     * id only.
+     * elicitation request and as a property, which Jackson 3 refuses to write. This request turns the inherited type id
+     * off and writes the mode as an ordinary property, since the request is written as the untyped parameters of a
+     * JSON-RPC request where no type id would be written anyway.
      *
      * @param message         the message shown to the person
      * @param requestedSchema the schema of the form
      * @param meta            the request metadata
      */
-    @JsonTypeName(McpSchema.ElicitFormRequest.MODE)
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NONE)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ConfirmationRequest(@JsonProperty("message") String message,
                                       @JsonProperty("requestedSchema") Map<String, Object> requestedSchema,
                                       @JsonProperty("_meta") @Nullable Map<String, Object> meta) implements McpSchema.ElicitRequest {
         @Override
-        @JsonIgnore
+        @JsonProperty("mode")
         public String mode() {
             return McpSchema.ElicitFormRequest.MODE;
         }

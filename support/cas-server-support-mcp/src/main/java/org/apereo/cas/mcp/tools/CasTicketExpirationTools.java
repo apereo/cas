@@ -21,6 +21,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.ResolvableType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -53,8 +54,9 @@ public class CasTicketExpirationTools {
      * @return the expiration policies
      */
     @McpTool(description = "Explain how long single sign-on sessions, service and proxy tickets, OAuth codes and tokens, "
-        + "OpenID Connect requests and other tickets live: for each ticket type, the expiration policy, its time to live "
-        + "in seconds when it has one, and its settings. Given an application URL or the numeric id of its registered "
+        + "OpenID Connect requests and other tickets live: for each ticket type, the builder that decides the policy (such "
+        + "as surrogate authentication for single sign-on sessions), the expiration policy, its time to live in seconds "
+        + "when it has one, and its settings. Given an application URL or the numeric id of its registered "
         + "service, the policies are those that apply to that application, and each says whether the application "
         + "overrides the CAS-wide policy.",
         title = "Explain Ticket Expiration",
@@ -74,7 +76,7 @@ public class CasTicketExpirationTools {
             .map(builder -> describe(builder, registeredService))
             .flatMap(Optional::stream)
             .map(policy -> applyApplicationPolicy(policy, registeredService))
-            .sorted(Comparator.comparing(TicketExpirationPolicy::ticketType))
+            .sorted(Comparator.comparing(TicketExpirationPolicy::ticketType).thenComparing(TicketExpirationPolicy::builder))
             .toList();
         val application = registeredService != null
             ? new Application(registeredService.getId(), registeredService.getName(), registeredService.getServiceId())
@@ -97,11 +99,15 @@ public class CasTicketExpirationTools {
     private static Optional<TicketExpirationPolicy> describe(final ExpirationPolicyBuilder<?> builder,
                                                              @Nullable final RegisteredService registeredService) {
         try {
-            val ticketType = Strings.CS.removeEnd(AopUtils.getTargetClass(builder).getSimpleName(), BUILDER_SUFFIX);
+            val builderClass = AopUtils.getTargetClass(builder);
+            val builderName = Strings.CS.removeEnd(builderClass.getSimpleName(), BUILDER_SUFFIX);
+            val ticketClass = ResolvableType.forClass(builderClass).as(ExpirationPolicyBuilder.class).getGeneric(0).resolve();
+            val ticketType = ticketClass != null ? ticketClass.getSimpleName() : builderName;
             val defaultPolicy = builder.buildTicketExpirationPolicy();
             val policy = registeredService != null ? builder.buildTicketExpirationPolicyFor(registeredService) : defaultPolicy;
-            val overridden = registeredService != null && !Objects.equals(defaultPolicy, policy);
-            return Optional.of(new TicketExpirationPolicy(ticketType, policy.getName(), AopUtils.getTargetClass(policy).getSimpleName(),
+            val overridden = registeredService != null && !(AopUtils.getTargetClass(defaultPolicy).equals(AopUtils.getTargetClass(policy))
+                && Objects.equals(settings(defaultPolicy), settings(policy)));
+            return Optional.of(new TicketExpirationPolicy(ticketType, builderName, policy.getName(), AopUtils.getTargetClass(policy).getSimpleName(),
                 timeToLive(policy), settings(policy), overridden));
         } catch (final Exception e) {
             LOGGER.debug("Unable to describe the expiration policy of [{}]: [{}]", builder, e.getMessage());
@@ -118,7 +124,7 @@ public class CasTicketExpirationTools {
         return switch (policy.ticketType()) {
             case "TicketGrantingTicket" -> Optional.ofNullable(registeredService.getTicketGrantingTicketExpirationPolicy())
                 .flatMap(RegisteredServiceTicketGrantingTicketExpirationPolicy::toExpirationPolicy)
-                .map(applicationPolicy -> new TicketExpirationPolicy(policy.ticketType(), applicationPolicy.getName(),
+                .map(applicationPolicy -> new TicketExpirationPolicy(policy.ticketType(), policy.builder(), applicationPolicy.getName(),
                     AopUtils.getTargetClass(applicationPolicy).getSimpleName(), timeToLive(applicationPolicy), settings(applicationPolicy), true))
                 .orElse(policy);
             case "ServiceTicket" -> Optional.ofNullable(casService)
@@ -134,7 +140,7 @@ public class CasTicketExpirationTools {
             case "ProxyGrantingTicket" -> Optional.ofNullable(casService)
                 .map(CasModelRegisteredService::getProxyGrantingTicketExpirationPolicy)
                 .filter(applicationPolicy -> applicationPolicy.getMaxTimeToLiveInSeconds() > 0)
-                .map(applicationPolicy -> new TicketExpirationPolicy(policy.ticketType(), policy.name(), APPLICATION_POLICY,
+                .map(applicationPolicy -> new TicketExpirationPolicy(policy.ticketType(), policy.builder(), policy.name(), APPLICATION_POLICY,
                     applicationPolicy.getMaxTimeToLiveInSeconds(),
                     Map.of("maxTimeToLiveInSeconds", applicationPolicy.getMaxTimeToLiveInSeconds()), true))
                 .orElse(policy);
@@ -152,7 +158,7 @@ public class CasTicketExpirationTools {
             settings.put("timeToLive", timeToLive);
         }
         val seconds = toSeconds(timeToLive);
-        return new TicketExpirationPolicy(policy.ticketType(), policy.name(), APPLICATION_POLICY,
+        return new TicketExpirationPolicy(policy.ticketType(), policy.builder(), policy.name(), APPLICATION_POLICY,
             seconds != null ? seconds : policy.timeToLiveSeconds(), settings, true);
     }
 
@@ -175,14 +181,23 @@ public class CasTicketExpirationTools {
 
     private static @Nullable Object settings(final ExpirationPolicy policy) {
         try {
-            val settings = new TreeMap<String, Object>(MAPPER.convertValue(policy, Map.class));
+            val settings = withoutNames(MAPPER.convertValue(policy, Map.class));
             settings.remove("@class");
-            settings.remove("name");
             return settings.isEmpty() ? null : settings;
         } catch (final Exception e) {
             LOGGER.debug("Unable to read the settings of the expiration policy [{}]: [{}]", policy.getName(), e.getMessage());
             return null;
         }
+    }
+
+    private static Map<String, Object> withoutNames(final Map<?, ?> values) {
+        val result = new TreeMap<String, Object>();
+        values.forEach((key, value) -> {
+            if (!"name".equals(key)) {
+                result.put(String.valueOf(key), value instanceof final Map<?, ?> nested ? withoutNames(nested) : value);
+            }
+        });
+        return result;
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -195,7 +210,7 @@ public class CasTicketExpirationTools {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TicketExpirationPolicy(String ticketType, @Nullable String name, String type, @Nullable Long timeToLiveSeconds,
+    public record TicketExpirationPolicy(String ticketType, String builder, @Nullable String name, String type, @Nullable Long timeToLiveSeconds,
                                          @Nullable Object settings, boolean overriddenByApplication) {
     }
 }

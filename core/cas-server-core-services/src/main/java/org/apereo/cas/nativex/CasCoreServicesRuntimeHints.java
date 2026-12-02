@@ -60,6 +60,7 @@ import org.apereo.cas.services.PrincipalAttributeRegisteredServiceUsernameProvid
 import org.apereo.cas.services.RefuseRegisteredServiceProxyPolicy;
 import org.apereo.cas.services.RegexMatchingRegisteredServiceProxyPolicy;
 import org.apereo.cas.services.RegisteredServiceAccessStrategyEnforcer;
+import org.apereo.cas.services.RegisteredServiceDefinition;
 import org.apereo.cas.services.RegisteredServiceLogoutType;
 import org.apereo.cas.services.RegisteredServicePasswordlessPolicy;
 import org.apereo.cas.services.RegisteredServicePublicKeyImpl;
@@ -103,6 +104,7 @@ public class CasCoreServicesRuntimeHints implements CasRuntimeHintsRegistrar {
     @Override
     public void registerHints(final @NonNull RuntimeHints hints, final @Nullable ClassLoader classLoader) {
         hints.resources().registerPattern("services/**");
+        registerReflectionHintForDeclaredMethod(hints, RegisteredServiceDefinition.class, "getDescription");
         registerReflectionHintsForMethodsAndFields(hints, List.of(ServicesManagerScheduledLoader.class));
         registerSerializationHints(hints, findSubclassesOf(WebApplicationService.class));
         registerProxyHints(hints, List.of(
