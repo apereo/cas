@@ -1539,6 +1539,8 @@ async function initializeConfigurationOperations() {
         });
         configSearchResultsTable.clear();
 
+        let configSearchShown = null;
+
         $("button[name=configSearchButton]").off().on("click", async () => {
             const form = document.getElementById("fmConfigSearch");
             if (!form.reportValidity()) {
@@ -1550,6 +1552,7 @@ async function initializeConfigurationOperations() {
                 button: "#configSearchButton",
                 label: `Searching for ${searchQuery}`,
                 failure: "The configuration metadata could not be searched",
+                showing: () => configSearchShown === null ? null : `the results for ${configSearchShown}`,
                 request: () => $.get(`${CasActuatorEndpoints.configurationMetadata()}/${encodeURIComponent(searchQuery)}`)
             });
             if (!answered) {
@@ -1564,6 +1567,7 @@ async function initializeConfigurationOperations() {
             }
             $("#configSearchResults").show();
             configSearchResultsTable.draw();
+            configSearchShown = searchQuery;
             return false;
         });
     }

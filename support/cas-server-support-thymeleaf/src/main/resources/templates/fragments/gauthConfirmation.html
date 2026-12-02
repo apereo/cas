@@ -27,7 +27,7 @@
                                     <button type="button" class="close" onclick="$(this).parent().hide();" th:aria-label="#{screen.pm.button.close}">
                                         <span class="mdi mdi-close-box" aria-hidden="true"></span>
                                     </button>
-                                    <h3>Failure</h3>
+                                    <h3 th:utext="#{screen.authentication.gauth.failure}">Failure</h3>
                                     <p th:utext="#{screen.authentication.gauth.invalidtoken}">
                                 </div>
 
@@ -150,7 +150,7 @@
                             </button>
                             <button type="button" class="mdc-button mdc-button--outline btn btn-outline-secondary button-cancel"
                                     data-mdc-dialog-action="accept" data-mdc-dialog-button-default>
-                                <span class="mdc-button__label">Cancel</span>
+                                <span class="mdc-button__label" th:utext="#{screen.authentication.gauth.cancel}">Cancel</span>
                             </button>
                         </footer>
                     </div>

@@ -8,7 +8,7 @@
   "id" : 1,
   "scopes" : [ "java.util.HashSet", [ "read", "write", "update" ] ],
   "generateRefreshToken": true,
-  "supportedGrantTypes": [ "java.util.HashSet", [ "client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange" ] ],
+  "supportedGrantTypes": [ "java.util.HashSet", [ "client_credentials", "refresh_token", "urn:ietf:params:oauth:grant-type:token-exchange" ] ],
   "tokenExchangePolicy": {
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
     "allowedTokenTypes": [ "java.util.HashSet", [

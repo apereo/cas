@@ -10,6 +10,7 @@ import org.apereo.cas.consent.ConsentRepository;
 import org.apereo.cas.mcp.audit.CasMcpOperation;
 import org.apereo.cas.mcp.oauth.CasMcpAuthenticationEntryPoint;
 import org.apereo.cas.mcp.oauth.CasMcpProtectedResource;
+import org.apereo.cas.mcp.prompts.CasMcpPrompts;
 import org.apereo.cas.multitenancy.TenantDefinition;
 import org.apereo.cas.multitenancy.TenantsManager;
 import org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy;
@@ -34,10 +35,18 @@ import org.apereo.cas.ticket.expiration.NeverExpiresExpirationPolicy;
 import org.apereo.cas.ticket.registry.TicketRegistry;
 import org.apereo.cas.util.DefaultUniqueTicketIdGenerator;
 import org.apereo.cas.util.RandomUtils;
+import org.apereo.cas.util.function.FunctionUtils;
 import com.jayway.jsonpath.JsonPath;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
+import com.nimbusds.oauth2.sdk.dpop.DPoPProofFactory;
+import com.nimbusds.oauth2.sdk.dpop.DefaultDPoPProofFactory;
+import com.nimbusds.oauth2.sdk.token.DPoPAccessToken;
 import lombok.val;
 import org.apereo.inspektr.audit.AuditActionContext;
 import org.apereo.inspektr.common.web.ClientInfo;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -53,7 +62,10 @@ import org.springframework.security.authentication.InsufficientAuthenticationExc
 import org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import java.security.cert.X509Certificate;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -64,7 +76,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * @author Misagh Moayyed
  * @since 8.1.0
  */
-@Tag("RestfulApi")
+@Tag("MCP")
 @ExtendWith(CasTestExtension.class)
 class CasMcpServerTests {
     private static final List<String> CAS_TOOLS = List.of("evaluateAccess", "evaluateMultifactorTriggers",
@@ -74,13 +86,20 @@ class CasMcpServerTests {
         "resolveSamlMetadata", "findOidcClient", "checkOidcClientResource", "listJwksKeys", "findAuthenticationEvents", "findTrustedDevices",
         "findSurrogateAccounts", "previewInterrupt", "evaluateAuthenticationRisk", "findOneTimeTokenAccounts", "findWebAuthnDevices",
         "findPasswordlessAccount", "listIdentityProviders", "findAuthorizableResources", "searchSettings", "describeDeployment",
-        "findThrottledLogins", "findAttributeSources", "findAttributeDefinitions", "validateServiceDefinition", "explainLogin");
+        "findThrottledLogins", "findAttributeSources", "findAttributeDefinitions", "validateServiceDefinition", "explainLogin",
+        "explainExpiration", "describeLoginFlow", "previewValidationResponse", "geolocateAddress", "findOAuthTokens",
+        "findServiceHistory", "diffServiceVersions", "findAccountStatus", "inspectCertificate", "decodeJwtTicket",
+        "checkAuthorization", "resolveOidcTrustChain", "findVerifiableCredentialStatus", "findGroupMemberships");
 
     private static final List<String> FREE_FORM_TOOLS = List.of("findService", "matchService");
 
     private static final List<String> WRITE_TOOLS = List.of("revokeSessions", "releaseThrottledLogins", "setServiceEnabled",
         "setLogLevel", "revokeOAuthTokens", "revokeConsentDecisions", "removeTrustedDevices", "removeOneTimeTokenAccounts",
-        "removeWebAuthnDevices");
+        "removeWebAuthnDevices", "rotateClientSecret", "saveServiceDefinition", "refreshSamlMetadata", "unlockAccount",
+        "sendTestNotification");
+
+    private static final List<String> NON_DESTRUCTIVE_WRITE_TOOLS = List.of("setLogLevel", "refreshSamlMetadata", "unlockAccount",
+        "sendTestNotification");
 
     @Nested
     @SpringBootTest(classes = BaseCasMcpTests.SharedTestConfiguration.class,
@@ -180,6 +199,14 @@ class CasMcpServerTests {
 
         @Test
         void verifyProtectedResourceMetadata() throws Throwable {
+            val clientCredentials = httpBasic("mcp-agent", "mcp-agent+secret%value&1");
+            mockMvc.perform(get("/.well-known/oauth-protected-resource/mcp").with(clientCredentials).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+            mockMvc.perform(post(MCP_ENDPOINT).with(clientCredentials)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                    .content(jsonRpcRequest("tools/list", "{}")))
+                .andExpect(status().isUnauthorized());
             mockMvc.perform(get("/.well-known/oauth-protected-resource/mcp").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resource").value("https://cas.example.org:8443/cas/mcp"))
@@ -188,6 +215,9 @@ class CasMcpServerTests {
                 .andExpect(jsonPath("$.scopes_supported[0]").value("mcp:read"))
                 .andExpect(jsonPath("$.bearer_methods_supported.length()").value(1))
                 .andExpect(jsonPath("$.bearer_methods_supported[0]").value("header"))
+                .andExpect(jsonPath("$.dpop_signing_alg_values_supported.length()").value(6))
+                .andExpect(jsonPath("$.dpop_signing_alg_values_supported[3]").value("ES256"))
+                .andExpect(jsonPath("$.tls_client_certificate_bound_access_tokens").doesNotExist())
                 .andExpect(jsonPath("$.resource_name").value("Apereo CAS MCP Server"));
         }
 
@@ -285,6 +315,57 @@ class CasMcpServerTests {
                 "{\"uri\":\"cas://services/%s\"}".formatted(registeredService.getId())));
             val definition = JsonPath.<String>read(read, "$.result.contents[0].text");
             assertEquals(registeredService.getServiceId(), JsonPath.read(definition, "$.serviceId"), definition);
+        }
+
+        @Test
+        void verifyPrompts() throws Throwable {
+            mockMvc.perform(post(MCP_ENDPOINT)
+                    .with(MCP_ADMIN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                    .content(jsonRpcRequest("initialize", """
+                        {"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"cas-tests","version":"1.0.0"}}
+                        """)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.capabilities.prompts").exists());
+            val sessionId = initialize(MCP_ADMIN);
+            val prompts = send(MCP_ADMIN, sessionId, jsonRpcRequest("prompts/list", "{}"));
+            assertTrue(JsonPath.<List<String>>read(prompts, "$.result.prompts[*].name").containsAll(List.of(
+                CasMcpPrompts.DIAGNOSE_LOGIN_FAILURE, CasMcpPrompts.ONBOARD_SAML_SERVICE_PROVIDER, CasMcpPrompts.AUDIT_OIDC_CLIENT)), prompts);
+
+            val diagnose = send(MCP_ADMIN, sessionId, jsonRpcRequest("prompts/get", """
+                {"name":"diagnoseLoginFailure","arguments":{"username":"casuser","service":"https://app.example.org"}}
+                """));
+            val diagnoseText = JsonPath.<String>read(diagnose, "$.result.messages[0].content.text");
+            assertTrue(diagnoseText.contains("casuser") && diagnoseText.contains("https://app.example.org")
+                && diagnoseText.contains("explainLogin"), diagnoseText);
+            assertEquals("user", JsonPath.read(diagnose, "$.result.messages[0].role"), diagnose);
+
+            val onboard = send(MCP_ADMIN, sessionId, jsonRpcRequest("prompts/get", """
+                {"name":"onboardSamlServiceProvider","arguments":{"entityId":"https://sp.example.org"}}
+                """));
+            val onboardText = JsonPath.<String>read(onboard, "$.result.messages[0].content.text");
+            assertTrue(onboardText.contains("https://sp.example.org") && onboardText.contains("resolveSamlMetadata"), onboardText);
+
+            val audit = send(MCP_ADMIN, sessionId, jsonRpcRequest("prompts/get", """
+                {"name":"auditOidcClient","arguments":{"clientId":"mcp-client"}}
+                """));
+            val auditText = JsonPath.<String>read(audit, "$.result.messages[0].content.text");
+            assertTrue(auditText.contains("mcp-client") && auditText.contains("findOidcClient"), auditText);
+
+            val userSession = initialize(CAS_USER);
+            val denied = mockMvc.perform(post(MCP_ENDPOINT)
+                    .with(CAS_USER)
+                    .header(MCP_SESSION_ID, userSession)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                    .content(jsonRpcRequest("prompts/get", """
+                        {"name":"auditOidcClient","arguments":{"clientId":"mcp-client"}}
+                        """)))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+            assertFalse(denied.contains("findOidcClient"), denied);
         }
 
         @Test
@@ -713,7 +794,21 @@ class CasMcpServerTests {
                 callToolRequest("findAttributeSources", "{\"username\":\"casuser\"}"),
                 callToolRequest("findAttributeDefinitions", "{}"),
                 callToolRequest("validateServiceDefinition", "{\"definition\":\"{}\"}"),
-                callToolRequest("explainLogin", "{\"username\":\"casuser\",\"service\":\"https://mcp.example.org\"}"));
+                callToolRequest("explainLogin", "{\"username\":\"casuser\",\"service\":\"https://mcp.example.org\"}"),
+                callToolRequest("explainExpiration", "{}"),
+                callToolRequest("describeLoginFlow", "{}"),
+                callToolRequest("previewValidationResponse", "{\"username\":\"casuser\",\"service\":\"https://mcp.example.org\"}"),
+                callToolRequest("geolocateAddress", "{\"address\":\"192.0.2.10\"}"),
+                callToolRequest("findOAuthTokens", "{\"username\":\"casuser\"}"),
+                callToolRequest("findServiceHistory", "{\"serviceId\":1}"),
+                callToolRequest("diffServiceVersions", "{\"serviceId\":1,\"fromVersion\":\"1.0\"}"),
+                callToolRequest("findAccountStatus", "{\"username\":\"casuser\"}"),
+                callToolRequest("inspectCertificate", "{\"certificate\":\"none\"}"),
+                callToolRequest("decodeJwtTicket", "{\"token\":\"none\",\"service\":\"https://mcp.example.org\"}"),
+                callToolRequest("checkAuthorization", "{\"username\":\"casuser\",\"resourceType\":\"document\",\"action\":\"can_read\"}"),
+                callToolRequest("resolveOidcTrustChain", "{\"entityId\":\"https://rp.example.org\"}"),
+                callToolRequest("findVerifiableCredentialStatus", "{\"username\":\"casuser\"}"),
+                callToolRequest("findGroupMemberships", "{\"username\":\"casuser\"}"));
             for (val call : calls) {
                 val response = send(CAS_USER, sessionId, call);
                 assertTrue(isToolError(response), response);
@@ -820,6 +915,90 @@ class CasMcpServerTests {
         void verifyBasicAuthenticationStillWorks() throws Throwable {
             assertNotNull(initialize(MCP_ADMIN));
         }
+
+        @Test
+        void verifyDPoPBoundToken() throws Throwable {
+            val clientId = registerOidcClient(servicesManager, true);
+            val key = new ECKeyGenerator(Curve.P_256).generate();
+            val token = newAccessToken(ticketRegistry, clientId, Set.of("mcp:read"), Set.of(RESOURCE), Map.of(),
+                Map.of(OAuth20Constants.DPOP_CONFIRMATION, List.of(key.computeThumbprint().toString())));
+            val proofs = new DefaultDPoPProofFactory(key, JWSAlgorithm.ES256);
+            val dpop = dpop(token, proofs);
+            val username = "agent-" + UUID.randomUUID();
+            val response = send(dpop, initialize(dpop), callToolRequest("findPerson", "{\"username\":\"%s\"}".formatted(username)));
+            assertFalse(isToolError(response), response);
+
+            val downgraded = refuse(bearer(token));
+            assertTrue(downgraded.startsWith("Bearer error=\"invalid_token\""), downgraded);
+            assertTrue(downgraded.endsWith("resource_metadata=\"%s\"".formatted(RESOURCE_METADATA)), downgraded);
+
+            val target = URI.create("http://localhost" + MCP_ENDPOINT);
+            val presented = new DPoPAccessToken(token);
+            val proof = proofs.createDPoPJWT("POST", target, presented).serialize();
+            mockMvc.perform(post(MCP_ENDPOINT)
+                    .with(dpop(token, proof))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                    .content(jsonRpcRequest("initialize", """
+                        {"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"cas-tests","version":"1.0.0"}}
+                        """)))
+                .andExpect(status().isOk());
+            val invalidProofs = new ArrayList<String>();
+            invalidProofs.add(null);
+            invalidProofs.add(proof);
+            invalidProofs.add(new DefaultDPoPProofFactory(new ECKeyGenerator(Curve.P_256).generate(), JWSAlgorithm.ES256)
+                .createDPoPJWT("POST", target, presented).serialize());
+            invalidProofs.add(proofs.createDPoPJWT("POST", target, new DPoPAccessToken("AT-" + UUID.randomUUID())).serialize());
+            invalidProofs.add(proofs.createDPoPJWT("GET", target, presented).serialize());
+            invalidProofs.add(proofs.createDPoPJWT("POST", URI.create("http://localhost/other"), presented).serialize());
+            for (val invalidProof : invalidProofs) {
+                val challenge = refuse(dpop(token, invalidProof));
+                assertTrue(challenge.startsWith("DPoP error=\"invalid_dpop_proof\""), challenge);
+                assertTrue(challenge.contains("algs=\"RS256 RS384 RS512 ES256 ES384 ES512\""), challenge);
+                assertTrue(challenge.endsWith("resource_metadata=\"%s\"".formatted(RESOURCE_METADATA)), challenge);
+            }
+
+            val unbound = newAccessToken(ticketRegistry, clientId, Set.of("mcp:read"), Set.of(RESOURCE), Map.of(), Map.of());
+            val challenge = refuse(dpop(unbound, proofs));
+            assertTrue(challenge.startsWith("DPoP error=\"invalid_token\""), challenge);
+            assertTrue(challenge.endsWith("resource_metadata=\"%s\"".formatted(RESOURCE_METADATA)), challenge);
+        }
+
+        @Test
+        void verifyCertificateBoundToken() throws Throwable {
+            val clientId = registerOidcClient(servicesManager, true);
+            val encoding = RandomUtils.randomAlphanumeric(64).getBytes(StandardCharsets.UTF_8);
+            val thumbprint = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(encoding));
+            val token = newAccessToken(ticketRegistry, clientId, Set.of("mcp:read"), Set.of(RESOURCE), Map.of(),
+                Map.of(OAuth20Constants.X509_CERTIFICATE_DIGEST, List.of(thumbprint)));
+            val certificate = mock(X509Certificate.class);
+            when(certificate.getEncoded()).thenReturn(encoding);
+            val otherCertificate = mock(X509Certificate.class);
+            when(otherCertificate.getEncoded()).thenReturn(RandomUtils.randomAlphanumeric(64).getBytes(StandardCharsets.UTF_8));
+
+            for (val credentials : List.of(bearer(token), certificate(bearer(token), otherCertificate))) {
+                val challenge = refuse(credentials);
+                assertTrue(challenge.startsWith("Bearer error=\"invalid_token\""), challenge);
+                assertTrue(challenge.endsWith("resource_metadata=\"%s\"".formatted(RESOURCE_METADATA)), challenge);
+            }
+            val bound = certificate(bearer(token), certificate);
+            val response = send(bound, initialize(bound), callToolRequest("findPerson", "{\"username\":\"casuser\"}"));
+            assertFalse(isToolError(response), response);
+        }
+
+        private String refuse(final RequestPostProcessor credentials) throws Exception {
+            val challenge = mockMvc.perform(post(MCP_ENDPOINT)
+                    .with(credentials)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                    .content(jsonRpcRequest("initialize", "{}")))
+                .andExpect(status().isUnauthorized())
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.WWW_AUTHENTICATE);
+            assertNotNull(challenge);
+            return challenge;
+        }
     }
 
     @Nested
@@ -903,6 +1082,11 @@ class CasMcpServerTests {
             assertFalse(webApplicationContext.containsBean("casTrustedDeviceAdministrationTools"));
             assertFalse(webApplicationContext.containsBean("casOneTimeTokenAdministrationTools"));
             assertFalse(webApplicationContext.containsBean("casWebAuthnAdministrationTools"));
+            List.of("casTicketExpirationTools", "casWebflowTools", "casValidationTools", "casGeoLocationTools", "casOAuthTools",
+                    "casServiceHistoryTools", "casPasswordManagementTools", "casX509Tools", "casJwtTokenTools", "casOidcFederationTools",
+                    "casVerifiableCredentialTools", "casGroupMembershipTools", "casServiceAdministrationTools",
+                    "casNotificationAdministrationTools", "casSamlIdPAdministrationTools", "casPasswordManagementAdministrationTools")
+                .forEach(bean -> assertFalse(webApplicationContext.containsBean(bean), bean));
         }
     }
 
@@ -932,8 +1116,10 @@ class CasMcpServerTests {
             for (val tool : WRITE_TOOLS) {
                 val prefix = "$.result.tools[?(@.name == '%s')]".formatted(tool);
                 assertEquals(List.of(false), JsonPath.read(response, prefix + ".annotations.readOnlyHint"), response);
-                assertEquals(List.of(!"setLogLevel".equals(tool)), JsonPath.read(response, prefix + ".annotations.destructiveHint"), response);
+                assertEquals(List.of(!NON_DESTRUCTIVE_WRITE_TOOLS.contains(tool)), JsonPath.read(response, prefix + ".annotations.destructiveHint"), response);
                 assertFalse(JsonPath.<List<Object>>read(response, prefix + ".outputSchema").isEmpty(), tool);
+                assertEquals(List.of(), JsonPath.read(response, prefix + ".inputSchema.properties.exchange"), response);
+                assertEquals(List.of(), JsonPath.read(response, prefix + ".inputSchema.properties.request"), response);
             }
         }
 
@@ -949,10 +1135,49 @@ class CasMcpServerTests {
                 callToolRequest("revokeConsentDecisions", "{\"username\":\"casuser\"}"),
                 callToolRequest("removeTrustedDevices", "{\"username\":\"casuser\"}"),
                 callToolRequest("removeOneTimeTokenAccounts", "{\"username\":\"casuser\"}"),
-                callToolRequest("removeWebAuthnDevices", "{\"username\":\"casuser\"}"));
+                callToolRequest("removeWebAuthnDevices", "{\"username\":\"casuser\"}"),
+                callToolRequest("rotateClientSecret", "{\"clientId\":\"unknown\"}"),
+                callToolRequest("saveServiceDefinition", "{\"definition\":\"{}\"}"),
+                callToolRequest("refreshSamlMetadata", "{\"entityId\":\"https://sp.example.org\"}"),
+                callToolRequest("unlockAccount", "{\"username\":\"casuser\"}"),
+                callToolRequest("sendTestNotification", "{\"username\":\"casuser\",\"channel\":\"EMAIL\",\"from\":\"cas@example.org\"}"));
             for (val call : calls) {
                 assertTrue(isToolError(send(MCP_ADMIN, sessionId, call)), call);
             }
+        }
+
+        @Test
+        void verifyFindOAuthTokensAndRotateClientSecret() throws Throwable {
+            val clientId = registerOidcClient(servicesManager, true);
+            val token = newAccessToken(ticketRegistry, clientId, Set.of("mcp:read"), Set.of(RESOURCE), Map.of(), Map.of());
+            val tokens = send(MCP_ADMIN, initialize(MCP_ADMIN), callToolRequest("findOAuthTokens", "{\"clientId\":\"%s\"}".formatted(clientId)));
+            assertFalse(isToolError(tokens), tokens);
+            assertEquals(1, JsonPath.<Number>read(tokens, "$.result.structuredContent.count").intValue(), tokens);
+            assertEquals("ACCESS_TOKEN", JsonPath.read(tokens, "$.result.structuredContent.tokens[0].kind"), tokens);
+            assertTrue(JsonPath.<String>read(tokens, "$.result.structuredContent.tokens[0].reference").startsWith("token:"), tokens);
+            assertFalse(tokens.contains(token), tokens);
+
+            val operatorSession = initialize(MCP_OPERATOR);
+            val first = send(MCP_OPERATOR, operatorSession, callToolRequest("rotateClientSecret", "{\"clientId\":\"%s\"}".formatted(clientId)));
+            assertFalse(isToolError(first), first);
+            val firstSecret = JsonPath.<String>read(first, "$.result.structuredContent.clientSecret");
+            assertFalse(firstSecret.isBlank(), first);
+            assertEquals(0, JsonPath.<Number>read(first, "$.result.structuredContent.previousSecrets").intValue(), first);
+
+            val second = send(MCP_OPERATOR, operatorSession,
+                callToolRequest("rotateClientSecret", "{\"clientId\":\"%s\",\"gracePeriod\":\"PT1H\",\"expiresIn\":\"P30D\"}".formatted(clientId)));
+            assertFalse(isToolError(second), second);
+            assertEquals(1, JsonPath.<Number>read(second, "$.result.structuredContent.previousSecrets").intValue(), second);
+            assertNotNull(JsonPath.read(second, "$.result.structuredContent.previousSecretsExpireAt"), second);
+            assertNotNull(JsonPath.read(second, "$.result.structuredContent.clientSecretExpiresAt"), second);
+            val service = (OidcRegisteredService) servicesManager.findServiceBy(
+                JsonPath.<Number>read(second, "$.result.structuredContent.serviceId").longValue());
+            assertEquals(2, service.getClientSecrets().size());
+            assertTrue(service.getClientSecrets().stream().anyMatch(secret -> firstSecret.equals(secret.getValue()) && !secret.isWithoutExpiration()));
+
+            val refused = send(MCP_OPERATOR, operatorSession,
+                callToolRequest("rotateClientSecret", "{\"clientId\":\"%s\",\"gracePeriod\":\"soon\"}".formatted(clientId)));
+            assertNotNull(JsonPath.read(refused, "$.result.structuredContent.reason"), refused);
         }
 
         @Test
@@ -978,7 +1203,18 @@ class CasMcpServerTests {
             assertTrue(isToolError(send(operator, initialize(operator), callToolRequest("findPerson", "{\"username\":\"casuser\"}"))));
 
             val reader = bearer(newAccessToken(ticketRegistry, clientId, Set.of("mcp:read"), Set.of(RESOURCE), Map.of(), Map.of()));
-            assertTrue(isToolError(send(reader, initialize(reader), callToolRequest("setLogLevel", logger))));
+            val readerSession = initialize(reader);
+            mockMvc.perform(post(MCP_ENDPOINT)
+                    .with(reader)
+                    .header(MCP_SESSION_ID, readerSession)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                    .content(callToolRequest("setLogLevel", logger)))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE,
+                    "Bearer error=\"insufficient_scope\", error_description=\"The tool changes CAS and requires the mcp:write scope\", "
+                        + "scope=\"mcp:read mcp:write\", resource_metadata=\"https://cas.example.org:8443/cas/.well-known/oauth-protected-resource/mcp\""));
+            assertTrue(isToolError(send(reader, readerSession, callToolRequest("findPerson", "{\"username\":\"casuser\"}"))));
         }
 
         @Test
@@ -1003,6 +1239,32 @@ class CasMcpServerTests {
         return request -> {
             request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
             return request;
+        };
+    }
+
+    private static RequestPostProcessor dpop(final String token, final DPoPProofFactory proofs) {
+        return request -> {
+            request.addHeader(HttpHeaders.AUTHORIZATION, "DPoP " + token);
+            request.addHeader(OAuth20Constants.DPOP, FunctionUtils.doUnchecked(() -> proofs.createDPoPJWT(request.getMethod(),
+                URI.create(request.getRequestURL().toString()), new DPoPAccessToken(token)).serialize()));
+            return request;
+        };
+    }
+
+    private static RequestPostProcessor dpop(final String token, final @Nullable String proof) {
+        return request -> {
+            request.addHeader(HttpHeaders.AUTHORIZATION, "DPoP " + token);
+            if (proof != null) {
+                request.addHeader(OAuth20Constants.DPOP, proof);
+            }
+            return request;
+        };
+    }
+
+    private static RequestPostProcessor certificate(final RequestPostProcessor credentials, final X509Certificate certificate) {
+        return request -> {
+            request.setAttribute("jakarta.servlet.request.X509Certificate", new X509Certificate[]{certificate});
+            return credentials.postProcessRequest(request);
         };
     }
 

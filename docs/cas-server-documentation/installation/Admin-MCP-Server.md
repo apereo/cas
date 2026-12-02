@@ -45,8 +45,9 @@ the `ROLE_MCP_OPERATOR` role/authority. A tool call made by a user without the r
 result and the tool is not executed.
 
 Every tool call and resource read is recorded in the [audit log](../audits/Audits.html) under the MCP user who made it,
-with the action `MCP_TOOL_CALL_SUCCESS`, `MCP_TOOL_CALL_DENIED` or `MCP_TOOL_CALL_FAILED` and, as the resource, the tool name
-or resource URI along with its arguments. Calls refused for lack of the `MCP_ADMIN` role are recorded too.
+with the action `MCP_TOOL_CALL_SUCCESS`, `MCP_TOOL_CALL_DENIED`, `MCP_TOOL_CALL_NOT_CONFIRMED` or `MCP_TOOL_CALL_FAILED` and,
+as the resource, the tool name or resource URI along with its arguments. Calls refused for lack of the `MCP_ADMIN` role are
+recorded too, and so are [changes the person did not confirm](#confirmation).
 
 <div class="alert alert-warning">:warning: <strong>Usage Warning!</strong><p>
 The tools return sensitive data, such as the attributes CAS resolves and releases for a person, single sign-on
@@ -78,19 +79,36 @@ follow to discover CAS as their authorization server. The metadata is published 
   "bearer_methods_supported": [
     "header"
   ],
+  "dpop_signing_alg_values_supported": [
+    "RS256",
+    "RS384",
+    "RS512",
+    "ES256",
+    "ES384",
+    "ES512"
+  ],
   "resource_name": "Apereo CAS MCP Server"
 }
 ```
 
-An access token is accepted in the `Authorization: Bearer` header only, never as a request parameter, and only when:
+An access token is accepted in the `Authorization` header only, never as a request parameter, under the `Bearer` scheme or,
+for a sender-constrained token, the `DPoP` scheme, and only when:
 
 - it is found in the ticket registry, either by its identifier or, for JWT access tokens, by the identifier it carries, and has not expired;
 - it was issued for the MCP endpoint, which clients request with the `resource` parameter ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html)).
   CAS allows every client to [request the MCP endpoint](../authentication/OAuth-Authentication-Clients.html#resources-for-every-client) by default;
 - the application it was issued to is still registered and allowed;
-- it is not bound to a [DPoP](../authentication/OIDC-Authentication-DPoP.html) key or a client certificate. Sender-constrained tokens are not accepted yet.
+- when it is bound to a [DPoP](../authentication/OIDC-Authentication-DPoP.html) key, it is presented under the `DPoP` scheme
+  with a DPoP proof of that very request, signed with the bound key, carrying the hash of the token, used only once and, when
+  DPoP nonces are turned on, carrying a nonce handed out by CAS ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html#section-7));
+- when it is bound to a [client certificate](../authentication/OIDC-Authentication-AccessToken-AuthMethods.html#mutual-tls-client-authentication),
+  the request comes over a mutual TLS connection that presents the same certificate ([RFC 8705](https://www.rfc-editor.org/rfc/rfc8705.html#section-3)).
 
-Otherwise the request is refused with `401` and `error="invalid_token"`. A token without the `mcp:read` scope is refused with
+Otherwise the request is refused with `401` and `error="invalid_token"`, or `error="invalid_dpop_proof"` for a missing or invalid
+DPoP proof; a proof without the expected nonce is answered with `error="use_dpop_nonce"` and a fresh nonce in the `DPoP-Nonce`
+header. Challenges answer in the scheme the token was presented with, and a `DPoP` challenge lists the accepted proof algorithms.
+The protected resource metadata lists those algorithms as well and, when CAS issues certificate-bound access tokens, says so. A
+DPoP proof names the URL of the request, so behind a proxy or load balancer CAS must see the external URL of the MCP endpoint. A token without the `mcp:read` scope is refused with
 `403` and `error="insufficient_scope"`. When the [tools that change CAS](#tools-that-change-cas) are turned on, the protected
 resource metadata also lists the `mcp:write` scope.
 
@@ -103,7 +121,11 @@ record of a call made with a token also names the OAuth client.
 The `MCP_OPERATOR` role, which the tools that change CAS require, is granted to the person behind a token only when the token
 also carries the `mcp:write` scope and the person's attributes match a separate set of attributes and regular expressions,
 which is empty by default. A token that carries `mcp:write` grants nothing more without those attributes, and a person with
-those attributes cannot change CAS with a token issued for `mcp:read` only. Add `mcp:write` to the scopes of the discovery
+those attributes cannot change CAS with a token issued for `mcp:read` only. When such a person calls a tool that changes CAS
+with a token that lacks `mcp:write`, the request is refused with `403` and `error="insufficient_scope"`, naming both scopes,
+so that MCP clients ask the person to authorize the larger scope and try again
+([step-up authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#scope-challenge-handling)).
+Clients are first asked for `mcp:read` only, and ask for `mcp:write` when they need it. Add `mcp:write` to the scopes of the discovery
 document and to the applications that may change CAS, in the same way as `mcp:read`.
 
 {% include_cached casproperties.html properties="cas.mcp.oauth" %}
@@ -146,6 +168,11 @@ The following tools are available. All tools are read-only and are advertised to
 | `findThrottledLogins`         | `username`, `clientIpAddress` (optional)                                                 | Return the failed login attempts that [authentication throttling](../authentication/Configuring-Authentication-Throttling.html) tracks, with the username, client IP address, last failure, end of the lock and whether each is throttled now, along with the failure threshold, range and lock window.                                                                                                                                                                                                                                                                          |
 | `findAttributeSources`        | `username` (string)                                                                      | Ask each [attribute repository](../integration/Attribute-Resolution.html) separately which attributes it returns for a person, and report the attribute names and any error per repository. Attribute values are not returned; `findPerson` has them.                                                                                                                                                                                                                                                                                                                            |
 | `findAttributeDefinitions`    | `query` (optional)                                                                       | List the [attribute definitions](../integration/Attribute-Definitions.html) whose key, name or source attribute contains the text, with their type, scoping, encryption, canonicalization and hashing settings. Scripts are not returned, only whether a definition is scripted.                                                                                                                                                                                                                                                                                                 |
+| `explainExpiration`           | `service` (optional)                                                                     | Explain how long [sessions, tickets and tokens](../ticketing/Configuring-Ticket-Expiration-Policy.html) live: the expiration policy of each ticket type, its time to live and its settings, CAS-wide or as one application, given by URL or numeric id, overrides them.                                                                                                                                                                                                                                                                                                          |
+| `describeLoginFlow`           | `flowId`, `stateId` (optional)                                                           | Describe a CAS webflow such as login or logout: its start state and the kind of every state, or the actions, view, subflow and transitions of the states that match a state id or pattern.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `previewValidationResponse`   | `username`, `service` (string), `protocol` (optional)                                    | Preview what an application receives when it validates a ticket for a person with [CAS 1.0, 2.0, 3.0](../protocol/CAS-Protocol.html) or SAML 1.1, without a ticket or password: whether access is allowed, the user id, the released principal and authentication attributes, or the SAML1 response.                                                                                                                                                                                                                                                                             |
+| `geolocateAddress`            | `address` (string)                                                                       | Ask the geolocation service CAS uses for [risk-based authentication](../authentication/Configuring-RiskBased-Authentication.html), such as [MaxMind](../authentication/GeoTracking-Authentication-Maxmind.html), where an IP address is or what is at a position.                                                                                                                                                                                                                                                                                                                |
+| `findGroupMemberships`        | `username` (string)                                                                      | Ask the group systems CAS is connected to, such as [Grouper](../integration/Attribute-Resolution-Grouper.html), a [SCIM](../integration/Attribute-Resolution-SCIM.html) server or [Apache Syncope](../authentication/Syncope-Authentication.html), for the groups of a person; each system reports its groups or why it could not be asked.                                                                                                                                                                                                                                      |
 {: .cas-mcp-tools}
 
 The `service` parameter is the application URL, such as the `service` parameter an application sends to CAS at login.
@@ -212,6 +239,15 @@ server only when the corresponding module is present, and each group can be turn
 | `findPasswordlessAccount`    | [Passwordless authentication](../authentication/Passwordless-Authentication.html)        | `username` (string)                                                                      | Return the passwordless account of a person: masked email address and phone number, whether a password is still requested, the selection menu, multifactor and delegated authentication eligibility, allowed identity providers and the account source. Account attributes are not returned.                                                     |
 | `listIdentityProviders`      | [Delegated authentication](../integration/Delegate-Authentication.html)                  | none                                                                                     | List the external identity providers CAS can delegate to with their name, type, display name, callback URL, auto-redirect setting and principal attribute. Client secrets and other provider settings are never returned.                                                                                                                        |
 | `findAuthorizableResources`  | [Heimdall](../authorization/Heimdall-Authorization-Overview.html)                        | `namespace` (optional)                                                                   | Return the resources of a Heimdall namespace: URI pattern and method, AuthZEN resource type, id pattern and actions, whether every policy must grant, the policy types and the property names. Policy definitions and property values are never returned; without a namespace, the known namespaces are listed.                                  |
+| `checkAuthorization`         | [Heimdall](../authorization/Heimdall-Authorization-Overview.html)                        | `username` (string), `namespace`, `method`, `uri`, `resourceType`, `resourceId`, `action` (optional) | Ask Heimdall whether a person may act on an HTTP resource or an AuthZEN resource, with the attributes CAS resolves for the person now: the decision, its reason and the message of the denying policy.                                                                                                                                           |
+| `findOAuthTokens`            | [OAuth](../authentication/OAuth-Authentication.html)                                     | `username`, `clientId` (optional)                                                        | List the unexpired access and refresh tokens of a person or of a client: client, grant type, scopes, resources, audience, issue, last use and expiry, and whether they are bound to a DPoP key or a client certificate. Tokens are never returned, only references.                                                                              |
+| `findServiceHistory`         | [Service history](../services/Configuring-Service-Version-History.html)                  | `serviceId` (number), `limit` (optional)                                                 | List the saved versions of a registered service, newest first, with who saved them, when, and the properties that changed.                                                                                                                                                                                                                       |
+| `diffServiceVersions`        | [Service history](../services/Configuring-Service-Version-History.html)                  | `serviceId` (number), `fromVersion` (string), `toVersion` (optional)                     | Compare two versions of a registered service, or a version with the saved service, property by property. Secrets are redacted.                                                                                                                                                                                                                   |
+| `findAccountStatus`          | [Password management](../password_management/Password-Management.html)                   | `username` (string)                                                                      | Report whether a password reset can reach a person by email or SMS, with the address and number masked, how many security questions are on file and the size and latest date of the password history.                                                                                                                                            |
+| `inspectCertificate`         | [X.509 authentication](../authentication/X509-Authentication.html)                       | `certificate` (string)                                                                   | Describe a PEM client certificate and its chain, and evaluate it as X.509 authentication would: accepted or why not, and the user id CAS would resolve.                                                                                                                                                                                          |
+| `decodeJwtTicket`            | [JWT service tickets](../installation/Configure-ServiceTicket-JWT.html)                  | `token`, `service` (string), `kind` (optional)                                           | Verify and decode a JWT service ticket, or a JWT for [token authentication](../authentication/JWT-Authentication.html), with the keys of an application: subject, issuer, audience, times, expiry and claims. The JWT is never echoed back.                                                                                                      |
+| `resolveOidcTrustChain`      | [OpenID Federation](../authentication/OIDC-Authentication-Federation.html)               | `entityId` (string)                                                                      | Resolve the trust chain of a relying party to the trust anchors CAS trusts, as automatic registration does, and report the registration that would result or why the entity is not trusted. Nothing is registered.                                                                                                                               |
+| `findVerifiableCredentialStatus` | [Verifiable credentials](../authentication/OIDC-Authentication-Verifiable-Credentials.html) | `username` (string)                                                                      | List the verifiable credentials issued to a person with their status list entry and status, and the person's deferred issuance requests. Credentials and transaction ids are never returned.                                                                                                                                                     |
 {: .cas-mcp-tools}
 
 Interrupt sources run as they do at login: a source that fails is recorded and skipped, and sources such as a REST
@@ -238,13 +274,21 @@ role/authority; the `ROLE_MCP_ADMIN` role alone is not enough, and a person usua
 | `removeTrustedDevices`       | [Trusted devices](../mfa/Multifactor-TrustedDevice-Authentication.html) | `username` (string), `deviceId` (optional)             | Remove the trusted devices of a person, or one device returned by `findTrustedDevices`, so multifactor authentication is asked again on those devices.                                                    |
 | `removeOneTimeTokenAccounts` | [Google Authenticator](../mfa/GoogleAuthenticator-Authentication.html)  | `username` (string), `accountId` (optional)            | Remove the one-time password devices of a person, or one device returned by `findOneTimeTokenAccounts`, so the person registers a new device at the next login.                                           |
 | `removeWebAuthnDevices`      | [FIDO2 WebAuthn](../mfa/FIDO2-WebAuthn-Authentication.html)             | `username` (string)                                    | Remove all the security keys and passkeys of a person, so the person registers a new one at the next login.                                                                                               |
+| `rotateClientSecret`         | [OAuth](../authentication/OAuth-Authentication.html)                    | `clientId` (string), `gracePeriod`, `expiresIn` (optional) | Add a newly generated client secret to an application and let the current ones expire after a grace period, one day by default. The new secret is returned once, in the result.                           |
+| `saveServiceDefinition`      | none                                                                    | `definition` (string)                                  | Save a registered service definition, new or replacing the service with its id. Values redacted by `findService` keep the secrets of the saved service.                                                   |
+| `refreshSamlMetadata`        | [SAML2 identity provider](../authentication/Configuring-SAML2-Authentication.html) | `entityId` (string)                                    | Drop the cached metadata of a service provider and resolve it again from its source.                                                                                                                      |
+| `unlockAccount`              | [Password management](../password_management/Password-Management-AccountUnlock.html) | `username` (string)                                    | Unlock an account in the account store behind password management.                                                                                                                                        |
+| `sendTestNotification`       | [Email](../notifications/Sending-Email-Configuration.html) or [SMS](../notifications/SMS-Messaging-Configuration.html) | `username`, `channel`, `from` (string), `attribute` (optional) | Send a fixed test message by email or SMS, only to the addresses or numbers in a person's attributes. Recipients are masked in the result.                                                                |
 {: .cas-mcp-tools}
 
-These tools are advertised without the `readOnlyHint` annotation, and all but `setLogLevel` with the `destructiveHint`
-annotation, so MCP clients that honor them ask before calling. Every call is recorded in the [audit log](../audits/Audits.html)
+These tools are advertised without the `readOnlyHint` annotation, and all but `setLogLevel`, `refreshSamlMetadata`,
+`unlockAccount` and `sendTestNotification` with the `destructiveHint` annotation, so MCP clients that honor them ask before calling. Every call is recorded in the [audit log](../audits/Audits.html)
 like any other tool call. Single sign-on session identifiers and token identifiers are never accepted or returned. A log level
 change applies to the node that handles the call only, and the service registry change is subject to how the registry
-replicates changes in a cluster.
+replicates changes in a cluster. A client secret rotated with `rotateClientSecret` is the only secret a tool ever returns, once,
+to the operator who rotated it; hand it to the application owner over a secure channel. A definition saved with
+`saveServiceDefinition` that carries the redacted values of `findService` keeps the saved secrets, and is refused when no saved
+service has its id. `sendTestNotification` never sends to an arbitrary recipient and its text cannot be changed.
 
 <div class="alert alert-warning">:warning: <strong>Usage Warning!</strong><p>
 These tools change CAS for real, with no undo. Only grant the <code>MCP_OPERATOR</code> role to a few trusted operators. The
@@ -252,7 +296,42 @@ These tools change CAS for real, with no undo. Only grant the <code>MCP_OPERATOR
 logs; reset the logger when done.
 </p></div>
 
+### Confirmation
+
+Before a tool that changes CAS runs, CAS asks the person at the MCP client to confirm it, through
+[elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation): the client shows a message such
+as `Revoke Single Sign-On Sessions (username: casuser). Should CAS go ahead?` with a single *Confirm* checkbox. The tool runs only when the
+person accepts with the box checked. When the person declines or dismisses the request, or the client does not answer in
+time, the tool is not run, the call ends with an error result, and the audit log records it as `MCP_TOOL_CALL_NOT_CONFIRMED`.
+The request travels on the response stream of the tool call itself, so the client must accept server-sent events for
+`tools/call`, as Streamable HTTP clients do; how long CAS waits for an answer is the request timeout of the MCP server,
+which CAS sets to two minutes.
+
+Clients that do not declare the elicitation capability when they connect cannot be asked. For those, the tool runs
+without confirmation, as before, and CAS logs a warning and sends it to the client as a log message. Elicitation lets the
+person stay in control of what an agent does, but it is not an access control: role checks still decide who may call these
+tools, and a client could answer on its own.
+
+`revokeSessions` and `refreshSamlMetadata` report their progress, such as each session ended with single logout, to
+clients that ask for it by sending a progress token with the call.
+
 {% include_cached featuretoggles.html features="AI.mcp-write" %}
+
+## Prompts
+
+The MCP server offers [prompts](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts), ready-made
+instructions that walk an agent through a common task with the tools of CAS. A prompt only tells the agent which tools to
+call and what to report; it changes nothing, asks the agent not to call tools that change CAS unless the person asks, and
+the tools it names keep their own role checks. Getting a prompt requires the `ROLE_MCP_ADMIN` role/authority.
+
+| Prompt                       | Arguments                                         | Description                                                                                                                                                      |
+|------------------------------|---------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `diagnoseLoginFailure`       | `username`, `service` (optional)                  | Find out why a person cannot log into an application: the person's attributes, throttling, authentication events, each step of `explainLogin` and their sessions. |
+| `onboardSamlServiceProvider` | `entityId`, `metadataLocation` (optional)         | Read the metadata of a SAML2 service provider, check its certificates and endpoints, and draft and validate a service definition for it, to save only on request. |
+| `auditOidcClient`            | `clientId`                                        | Review an OpenID Connect or OAuth client: redirect URIs, grants, PKCE, secrets, keys, token lifetimes, tokens and released claims, and report risks.                |
+{: .cas-mcp-tools}
+
+Prompts are advertised only when the prompt capability of the MCP server is turned on, which CAS does by default.
 
 ## Resources
 
@@ -321,7 +400,8 @@ When CORS is turned on for a browser client, allow the origin of that client, th
 methods, and the `Authorization`, `Content-Type`, `Accept`, `Mcp-Session-Id`, `MCP-Protocol-Version` and `Last-Event-ID`
 request headers. The `Mcp-Session-Id` response header must also be exposed; otherwise the browser hides the session id
 returned by `initialize` and every later call fails. Browser clients that use access tokens also need the `WWW-Authenticate`
-response header exposed, to read the challenges.
+response header exposed, to read the challenges, and those that use DPoP the `DPoP` request header and the `DPoP-Nonce`
+response header.
 
 {% include_cached casproperties.html properties="cas.http-web-request.cors" %}
 

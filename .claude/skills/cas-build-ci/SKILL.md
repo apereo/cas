@@ -73,6 +73,20 @@ description: "Gradle build settings (configuration cache, Isolated Projects, bui
 
 ## Native images
 
+- Register Java serialization for both `Properties` and its serializable superclass `Hashtable` when Hazelcast
+  serializes `MapStoreConfig`; registering only `Properties` leaves `Hashtable.writeObject` unavailable. Verify with
+  a native serialization round trip, since checking the hint alone does not exercise superclass callbacks.
+- Jackson can invoke a default getter declared on an interface (`RegisteredServiceDefinition.getDescription`);
+  register that declaring method explicitly. Reflection metadata on concrete service classes alone did not cover it.
+- Spring Cloud Function 5.1 constructs its package-private `CollectionLimitModule` through `BeanUtils`; Cloud Bus
+  needs its declared constructor registered. Its hint test needs a transport starter, since the base Bus library
+  does not bring Spring Cloud Function onto the classpath.
+- Hibernate Validator 9.2 chooses Hibernate Accessor's class-file factory on Java 24+, which attempts to define
+  `$$HibernateAccessor` classes at runtime and fails in native images. The native support module substitutes
+  `AccessorFactory.classFile(AccessorConfiguration)` with the reflection factory, preserving the access configuration
+  for independently bootstrapped validators too. A Spring Boot customizer alone misses the bean-validation
+  post-processor's factory. Keep reflection hints for constrained fields and getter invocation; a JVM-only test cannot
+  verify the substitution, so check a compiled native executable when changing this workaround.
 - Keep the native builder's default CI heap at 12 GiB on the 16 GiB hosted runner. A 14 GiB heap leaves too little
   room for native allocations, Gradle and the runner; run 42389952060 lost 60 runners, most available logs ending near
   image layout. The shutdown messages do not prove OOM, so verify the next CI run. Use `nativeImageHeapSize` to

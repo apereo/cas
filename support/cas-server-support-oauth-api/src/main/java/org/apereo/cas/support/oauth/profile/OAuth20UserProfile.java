@@ -23,8 +23,8 @@ public interface OAuth20UserProfile extends Serializable {
     String ANONYMOUS_PROFILE_HANDLER_NAME = "OAuth20AnonymousProfile";
 
     /**
-     * The authentication handler name of profiles that client authentication, the password grant, access tokens and JWT
-     * bearer assertions build.
+     * The authentication handler name of profiles that client authentication, the password grant, access tokens, JWT
+     * bearer assertions and the ID tokens of token exchange build.
      */
     String COMMON_PROFILE_HANDLER_NAME = "OAuth20CommonProfile";
 

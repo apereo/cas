@@ -8,6 +8,7 @@ import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.ticket.BaseOAuth20Token;
 import org.apereo.cas.ticket.ExpirationPolicy;
 import org.apereo.cas.ticket.Ticket;
+import org.apereo.cas.util.function.FunctionUtils;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
@@ -56,7 +57,7 @@ public class OAuth20DefaultRefreshToken extends BaseOAuth20Token implements OAut
             ticketGrantingTicket, scopes,
             codeChallenge, codeChallengeMethod, clientId,
             requestClaims, responseType, grantType);
-        this.accessTokens.add(accessToken);
+        FunctionUtils.doIfNotBlank(accessToken, this.accessTokens::add);
     }
 
     public OAuth20DefaultRefreshToken(final String id,
