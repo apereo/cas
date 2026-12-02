@@ -3,6 +3,7 @@ package org.apereo.cas.gauth;
 import module java.base;
 import org.apereo.cas.authentication.AuthenticationHandlerExecutionResult;
 import org.apereo.cas.authentication.Credential;
+import org.apereo.cas.authentication.MultifactorAuthenticationFailedException;
 import org.apereo.cas.authentication.MultifactorAuthenticationHandler;
 import org.apereo.cas.authentication.MultifactorAuthenticationProvider;
 import org.apereo.cas.authentication.handler.support.AbstractPreAndPostProcessingAuthenticationHandler;
@@ -69,6 +70,6 @@ public class GoogleAuthenticatorAuthenticationHandler extends AbstractPreAndPost
             return createHandlerResult(tokenCredential, principalFactory.createPrincipal(principal));
         }
         LOGGER.warn("Authorization of OTP token [{}] has failed", credential);
-        throw new FailedLoginException("Failed to authenticate code " + credential);
+        throw new MultifactorAuthenticationFailedException("Failed to authenticate code " + credential);
     }
 }
