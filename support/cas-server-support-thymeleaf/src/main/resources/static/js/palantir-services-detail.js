@@ -9,7 +9,7 @@
 class PalantirApplicationDetail {
     static serviceId = null;
 
-    static rendered = null;
+    static listed = null;
 
     static sequence = 0;
 
@@ -33,16 +33,19 @@ class PalantirApplicationDetail {
      * Show an application on its page, in place of the list.
      *
      * @param serviceId the id of the application, which the applications read already hold
+     * @param definition its definition as just read from the server, if it was, which is newer than the list's
      */
-    static open(serviceId) {
+    static open(serviceId, definition = null) {
         const id = String(serviceId);
-        const service = registeredServicesById.get(id);
+        const listed = registeredServicesById.get(id);
+        const service = definition ?? listed;
         if (!service) {
             return;
         }
         const sequence = ++PalantirApplicationDetail.sequence;
         PalantirApplicationDetail.serviceId = id;
         PalantirApplicationDetail.render(service);
+        PalantirApplicationDetail.listed = listed;
         $(`#attribute-tab-${Tabs.APPLICATIONS.index}`).addClass("is-showing-detail");
         $("#applicationDetail").prop("hidden", false);
         $("#applicationDetailName").trigger("focus");
@@ -56,7 +59,7 @@ class PalantirApplicationDetail {
      */
     static close() {
         PalantirApplicationDetail.serviceId = null;
-        PalantirApplicationDetail.rendered = null;
+        PalantirApplicationDetail.listed = null;
         PalantirApplicationDetail.sequence++;
         $(`#attribute-tab-${Tabs.APPLICATIONS.index}`).removeClass("is-showing-detail");
         $("#applicationDetail").prop("hidden", true);
@@ -64,16 +67,18 @@ class PalantirApplicationDetail {
 
     /**
      * Show the application again once the applications were read again, such as after it was saved, or the list when
-     * it no longer exists. A redraw of the list that did not read them again leaves the page as it is.
+     * it no longer exists. A redraw of the list that did not read them again leaves the page as it is, so a definition
+     * read for the page itself is not replaced by the older one of the list.
      */
     static refresh() {
         if (!PalantirApplicationDetail.shown()) {
             return;
         }
         const service = registeredServicesById.get(PalantirApplicationDetail.serviceId);
-        if (service === PalantirApplicationDetail.rendered) {
+        if (service === PalantirApplicationDetail.listed) {
             return;
         }
+        PalantirApplicationDetail.listed = service;
         if (service) {
             PalantirApplicationDetail.render(service);
         } else {
@@ -88,18 +93,18 @@ class PalantirApplicationDetail {
      * @param service the application
      */
     static render(service) {
-        PalantirApplicationDetail.rendered = service;
         const id = String(service.id);
         const protocol = applicationProtocolOf(service["@class"]);
         const disabled = PalantirApplicationAccess.isDisabled(service.accessStrategy);
-        const singleSignOn = service.accessStrategy?.ssoEnabled !== false;
+        const singleSignOn = PalantirApplicationAccess.singleSignOn(service.accessStrategy);
         $("#applicationDetailCrumb").text(service.name ?? `Application ${id}`);
         $("#applicationDetailBadge").attr("class", `palantir-protocol-badge is-${protocol.key}`)
             .attr("title", service["@class"] ?? "").text(protocol.short);
         $("#applicationDetailName").text(service.name ?? `Application ${id}`);
         $("#applicationDetailState").empty().append(
             $("<span>", {class: `palantir-status-tag ${disabled ? "is-disabled" : "is-enabled"}`, text: disabled ? "Disabled" : "Enabled"}),
-            $("<span>", {class: "palantir-tag", text: singleSignOn ? "Single Sign-On Allowed" : "Single Sign-On Off"}));
+            $("<span>", {class: "palantir-tag", text: singleSignOn === null ? "Single Sign-On Decided by Script"
+                : singleSignOn ? "Single Sign-On Allowed" : "Single Sign-On Off"}));
         $("#applicationDetailSummary").text([protocol.label, `ID ${id}`,
             service.evaluationOrder === undefined || service.evaluationOrder === null ? null : `Evaluation Order ${service.evaluationOrder}`]
             .filter(Boolean).join(" · "));
@@ -152,12 +157,13 @@ class PalantirApplicationDetail {
      *
      * @param service the application
      * @param disabled whether it is disabled
-     * @param singleSignOn whether it takes part in single sign-on
+     * @param singleSignOn whether it takes part in single sign-on, or null when a script decides
      */
     static renderAccess(service, disabled, singleSignOn) {
         const strategy = service.accessStrategy ?? {};
-        const lines = [disabled ? "Disabled: nobody can use it." : singleSignOn
-            ? "Enabled, and takes part in single sign-on." : "Enabled, but every sign-in asks for credentials again."];
+        const lines = [disabled ? "Disabled: nobody can use it." : singleSignOn === null
+            ? "Enabled; a script decides whether it takes part in single sign-on."
+            : singleSignOn ? "Enabled, and takes part in single sign-on." : "Enabled, but every sign-in asks for credentials again."];
         const kind = PalantirApplicationDetail.policyName(strategy["@class"], "RegisteredServiceAccessStrategy");
         if (kind && kind !== "Default") {
             lines.push(`Access decided by the ${kind} strategy.`);
@@ -174,7 +180,7 @@ class PalantirApplicationDetail {
         }
         const release = service.attributeReleasePolicy;
         if (release) {
-            const allowed = PalantirApplicationDetail.entries(release.allowedAttributes) ?? [];
+            const allowed = PalantirApplicationDetail.attributeNames(release.allowedAttributes);
             const policy = PalantirApplicationDetail.policyName(release["@class"], "AttributeReleasePolicy");
             lines.push(allowed.length > 0 ? `Receives ${allowed.join(", ")}.` : `Attributes released by the ${policy} policy.`);
         }
@@ -192,6 +198,24 @@ class PalantirApplicationDetail {
             return value === undefined || value === null ? null : [value];
         }
         return value.length === 2 && typeof value[0] === "string" && Array.isArray(value[1]) ? value[1] : value;
+    }
+
+    /**
+     * The attributes a release policy names: a list of names, or a map of names to the names they are released as.
+     *
+     * @param value the list or the map
+     * @returns {string[]} each name, with the name it is released as when it is renamed
+     */
+    static attributeNames(value) {
+        if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+            return Object.entries(value)
+                .filter(([name]) => name !== "@class")
+                .map(([name, mapped]) => {
+                    const names = (PalantirApplicationDetail.entries(mapped) ?? []).filter(entry => typeof entry === "string" && entry !== name);
+                    return names.length > 0 ? `${name} as ${names.join(", ")}` : name;
+                });
+        }
+        return (PalantirApplicationDetail.entries(value) ?? []).filter(entry => typeof entry === "string");
     }
 
     /**
@@ -301,7 +325,7 @@ class PalantirApplicationDetail {
         const later = after ?? {};
         return [...new Set([...Object.keys(earlier), ...Object.keys(later)])]
             .filter(key => key !== "@class" && key !== "id")
-            .filter(key => palantirStringifyJson(earlier[key]) !== palantirStringifyJson(later[key]))
+            .filter(key => palantirStringifyJson(earlier[key] ?? null) !== palantirStringifyJson(later[key] ?? null))
             .map(key => camelcaseToTitleCase(key).toLowerCase());
     }
 

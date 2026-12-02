@@ -249,9 +249,17 @@ escapes the detection of reused refresh tokens that renewing them provides; leav
 it, and prefer exchanging the access token it refreshes instead.
 
 ```json
-"tokenExchangePolicy": {
-  "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
-  "allowRefreshTokenSubject": true
+{
+  "@class": "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
+  "clientId": "clientid",
+  "clientSecret": "clientSecret",
+  "serviceId": "^(https|imaps)://<redirect-uri>.*",
+  "name": "OAuthService",
+  "id": 100,
+  "tokenExchangePolicy": {
+    "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+    "allowRefreshTokenSubject": true
+  }
 }
 ```
 
