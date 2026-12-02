@@ -5,7 +5,7 @@
    palantirOneAtATime, PalantirPolling, PalantirBusy, palantirSettings, forgetPalantirSettings, createInputField, createRegisteredServiceAttributeReleasePolicy,
    createRegisteredServiceAccessStrategy, createRegisteredServiceExpirationPolicy, populateWizardFromServiceDefinition,
    PalantirWizardSuggestions, calculateCvssScore, normalizeHttpExchange, formatMemoryBytes, PalantirStartupTimeline,
-   PalantirModules, PalantirDashboardConfiguration, initializeThrottlesOperations, showSamlMetadataManager, PalantirMetrics */
+   PalantirModules, PalantirDashboardConfiguration, initializeThrottlesOperations, showSamlMetadataManager, PalantirMetrics, PalantirApplicationAccess, PalantirApplicationDetail, openTopApplication */
 const assert = require("assert");
 const path = require("path");
 const cas = require("../../cas.js");
@@ -130,6 +130,29 @@ async function verifyLinks(page) {
     await page.waitForFunction(() => currentActiveTab === Tabs.APPLICATIONS.index && $("#applicationDetail").is(":hidden")
         && location.hash === "#applications", {timeout: 10000});
     await cas.logg("An application opens on its own page; the breadcrumb, Back and the rail move between it and the list");
+    const facts = await page.evaluate(() => {
+        const sso = (operator, ...strategies) => PalantirApplicationAccess.singleSignOn({
+            "@class": "org.apereo.cas.services.ChainingRegisteredServiceAccessStrategy", operator,
+            strategies: ["java.util.ArrayList", strategies.map((ssoEnabled) => ({
+                "@class": "org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy", ssoEnabled}))]
+        });
+        return {
+            andDenied: sso("AND", true, false),
+            orAllowed: sso("OR", true, false),
+            mapped: PalantirApplicationDetail.attributeNames({"@class": "java.util.TreeMap", cn: "commonName", mail: ["java.util.ArrayList", ["mail"]]}),
+            changed: PalantirApplicationDetail.changed({name: "a"}, {name: "a", theme: "staff"})
+        };
+    });
+    await cas.log(`Application page facts: ${JSON.stringify(facts)}`);
+    assert(facts.andDenied === false && facts.orAllowed === true);
+    assert(JSON.stringify(facts.mapped) === JSON.stringify(["cn as commonName", "mail"]) && JSON.stringify(facts.changed) === JSON.stringify(["theme"]));
+    const raced = await page.evaluate(async (serviceId) => {
+        const opening = openTopApplication(serviceId);
+        PalantirPages.open(Tabs.SYSTEM);
+        await opening;
+        return {tab: currentActiveTab, hash: location.hash};
+    }, id);
+    assert(raced.tab === 1 && raced.hash === "#system", `Moving on while an application is read keeps the newer page: ${JSON.stringify(raced)}`);
     await cas.goto(page, `${DASHBOARD_URL}#applications/${id}`);
     await waitForDashboard(page);
     await page.waitForFunction(() => $("#applicationDetail").is(":visible"), {timeout: 30000});

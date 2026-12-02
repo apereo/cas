@@ -53,6 +53,30 @@ class PalantirApplicationAccess {
         return false;
     }
 
+    /**
+     * Whether an access strategy lets the application take part in single sign-on, as CAS decides it: an AND chain
+     * when every strategy in it does, an OR chain when any does.
+     *
+     * @param strategy the access strategy
+     * @returns {boolean|null} whether it takes part, or null when a script decides
+     */
+    static singleSignOn(strategy) {
+        if (!strategy) {
+            return true;
+        }
+        if (PalantirApplicationAccess.isChain(strategy)) {
+            const answers = PalantirApplicationAccess.entries(strategy.strategies).map(PalantirApplicationAccess.singleSignOn);
+            if (PalantirApplicationAccess.isAndChain(strategy)) {
+                return answers.includes(false) ? false : answers.includes(null) ? null : true;
+            }
+            return answers.includes(true) ? true : answers.includes(null) ? null : false;
+        }
+        if (String(strategy["@class"] ?? "").includes("Groovy")) {
+            return null;
+        }
+        return strategy.ssoEnabled !== false;
+    }
+
     static isServiceDisabled(serviceId) {
         return PalantirApplicationAccess.isDisabled(registeredServicesById.get(String(serviceId))?.accessStrategy);
     }

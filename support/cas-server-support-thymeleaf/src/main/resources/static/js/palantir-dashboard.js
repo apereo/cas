@@ -814,8 +814,9 @@ let palantirApplicationNavigation = 0;
  * or read, nothing is shown and the address is left to the newer navigation.
  *
  * @param serviceIdToFind the registered service id to look for
+ * @param definition its definition as just read from the server, if it was, which the page shows instead of the list's
  */
-async function navigateToApplication(serviceIdToFind) {
+async function navigateToApplication(serviceIdToFind, definition = null) {
     const navigation = ++palantirApplicationNavigation;
     if (currentActiveTab !== Tabs.APPLICATIONS.index) {
         PalantirPages.open(Tabs.APPLICATIONS);
@@ -841,7 +842,7 @@ async function navigateToApplication(serviceIdToFind) {
         return;
     }
     if (typeof PalantirApplicationDetail !== "undefined") {
-        PalantirApplicationDetail.open(id);
+        PalantirApplicationDetail.open(id, definition);
     }
     PalantirLinks.shown(Tabs.APPLICATIONS, id);
 }

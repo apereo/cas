@@ -508,7 +508,8 @@ function palantirApplicationIsGone(id) {
 /**
  * Open an application on its own page, from the Top applications chart, its list, the audit log or Home, closing an
  * enlarged copy of the chart first. Whether the application still exists is decided by reading it, not by the list of
- * applications read earlier: one CAS no longer has says so instead.
+ * applications read earlier: one CAS no longer has says so instead, and one that does is shown as just read. The
+ * operator moving on while it is read, to another page, application or link, stops it.
  *
  * @param {string} id the id of the application
  */
@@ -517,8 +518,14 @@ async function openTopApplication(id) {
         return;
     }
     $(".palantir-magnifier.ui-dialog-content").dialog("close");
+    const navigation = ++palantirApplicationNavigation;
+    const tab = currentActiveTab;
+    const hash = location.hash;
     const {response, xhr} = await Promise.resolve($.get(`${CasActuatorEndpoints.registeredServices()}/${encodeURIComponent(id)}`))
         .then(answer => ({response: answer}), failed => ({xhr: failed}));
+    if (navigation !== palantirApplicationNavigation || tab !== currentActiveTab || hash !== location.hash) {
+        return;
+    }
     if (response !== null && typeof response === "object") {
         palantirSawApplication(id, true);
     } else if (!xhr || xhr.status === 404) {
@@ -534,7 +541,7 @@ async function openTopApplication(id) {
         displayBanner(xhr);
         return;
     }
-    await navigateToApplication(id);
+    await navigateToApplication(id, response);
 }
 
 /**
