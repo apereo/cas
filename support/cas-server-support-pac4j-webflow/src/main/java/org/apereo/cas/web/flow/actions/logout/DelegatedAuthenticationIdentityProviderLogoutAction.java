@@ -45,7 +45,9 @@ public class DelegatedAuthenticationIdentityProviderLogoutAction extends BaseCas
         if (clientCredential != null && HttpMethod.POST.matches(request.getMethod())) {
             webContext.getRequestAttribute(SingleLogoutContinuation.class.getName(), SingleLogoutContinuation.class)
                 .stream()
-                .filter(continuation -> StringUtils.isNotBlank(continuation.getUrl()))
+                .filter(continuation -> StringUtils.isNotBlank(continuation.getUrl())
+                        && StringUtils.isBlank(continuation.getContent())
+                        && HttpMethod.POST.equals(continuation.getMethod()))
                 .findFirst()
                 .ifPresent(continuation -> {
                     val exec = HttpExecutionRequest.builder()

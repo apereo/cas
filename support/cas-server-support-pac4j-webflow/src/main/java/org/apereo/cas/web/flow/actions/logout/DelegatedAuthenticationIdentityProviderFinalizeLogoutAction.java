@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.pac4j.jee.context.JEEContext;
+import org.springframework.http.HttpMethod;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.webflow.execution.Event;
 import org.springframework.webflow.execution.RequestContext;
@@ -59,6 +60,22 @@ public class DelegatedAuthenticationIdentityProviderFinalizeLogoutAction extends
         webContext.getRequestAttribute(SingleLogoutContinuation.class.getName(), SingleLogoutContinuation.class)
             .ifPresent(continuation ->
                 requestContext.getConversationScope().put(SingleLogoutContinuation.class.getName(), continuation));
+        
+        webContext.getRequestAttribute(
+                SingleLogoutContinuation.class.getName(),
+                SingleLogoutContinuation.class)
+                .ifPresent(continuation -> {
+                    requestContext.getConversationScope().put(
+                            SingleLogoutContinuation.class.getName(),
+                            continuation);
+
+                    if (HttpMethod.GET.equals(continuation.getMethod())
+                            && StringUtils.isNotBlank(continuation.getUrl())) {
+                        WebUtils.putLogoutRedirectUrl(
+                                request, continuation.getUrl());
+                    }
+                });
+
         WebUtils.removeCredential(requestContext);
         return eventFactory.event(this, CasWebflowConstants.TRANSITION_ID_LOGOUT);
     }

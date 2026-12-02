@@ -31,6 +31,7 @@ import org.pac4j.core.context.CallContext;
 import org.pac4j.core.context.WebContext;
 import org.pac4j.core.exception.http.AutomaticFormPostAction;
 import org.pac4j.core.exception.http.HttpAction;
+import org.pac4j.core.exception.http.SeeOtherAction;
 import org.pac4j.core.exception.http.WithContentAction;
 import org.pac4j.jee.context.JEEContext;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
@@ -149,6 +150,11 @@ public class DelegatedClientAuthenticationAction extends AbstractAuthenticationA
             if (e instanceof final WithContentAction withContentAction) {
                 continuation.content(withContentAction.getContent());
             }
+            
+            if (isLogoutRequest(clientCredential) && e instanceof final SeeOtherAction seeOtherAction) {
+                continuation.method(HttpMethod.GET).url(seeOtherAction.getLocation());
+            }
+
             webContext.setRequestAttribute(SingleLogoutContinuation.class.getName(), continuation.build());
             return isLogoutRequest(clientCredential) ? getLogoutEvent(e) : success();
         } catch (final UnauthorizedServiceException e) {
