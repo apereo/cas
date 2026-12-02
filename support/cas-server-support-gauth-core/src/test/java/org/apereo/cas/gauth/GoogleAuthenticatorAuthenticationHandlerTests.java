@@ -1,6 +1,7 @@
 package org.apereo.cas.gauth;
 
 import module java.base;
+import org.apereo.cas.authentication.MultifactorAuthenticationFailedException;
 import org.apereo.cas.authentication.MultifactorAuthenticationProvider;
 import org.apereo.cas.authentication.OneTimeTokenAccount;
 import org.apereo.cas.authentication.PreventedException;
@@ -121,6 +122,22 @@ class GoogleAuthenticatorAuthenticationHandlerTests {
         tokenCredentialRepository.save(toSave);
         credential.setAccountId(toSave.getId());
         assertThrows(AccountExpiredException.class, () -> handler.authenticate(credential, mock(Service.class)));
+    }
+
+    @Test
+    void verifyAuthnFailsInvalidToken() {
+        val credential = getGoogleAuthenticatorTokenCredential();
+        val toSave = GoogleAuthenticatorAccount.builder()
+            .username("casuser")
+            .name(UUID.randomUUID().toString())
+            .secretKey(account.getKey())
+            .validationCode(account.getVerificationCode())
+            .scratchCodes(new ArrayList<>(account.getScratchCodes()))
+            .build();
+        tokenCredentialRepository.save(toSave);
+        credential.setAccountId(toSave.getId());
+        credential.setToken(Integer.toString((Integer.parseInt(credential.getToken()) + 1) % 1_000_000));
+        assertThrows(MultifactorAuthenticationFailedException.class, () -> handler.authenticate(credential, mock(Service.class)));
     }
 
     @Test
