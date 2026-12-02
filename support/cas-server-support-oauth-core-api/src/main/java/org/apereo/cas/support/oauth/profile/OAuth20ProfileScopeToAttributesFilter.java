@@ -5,6 +5,7 @@ import org.apereo.cas.authentication.principal.Principal;
 import org.apereo.cas.authentication.principal.Service;
 import org.apereo.cas.services.RegisteredService;
 import org.apereo.cas.services.RegisteredServiceAttributeReleasePolicy;
+import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
 import lombok.val;
 
@@ -31,7 +32,9 @@ public interface OAuth20ProfileScopeToAttributesFilter {
      * @param service           the service
      * @param principal         the profile
      * @param registeredService the registered service
-     * @param accessToken       the access token
+     * @param scopes            the scopes
+     * @param accessToken       the token the principal is released for: an access token, or the access or refresh
+     *                          token a token exchange starts from
      * @return the map
      * @throws Throwable the throwable
      */
@@ -39,7 +42,7 @@ public interface OAuth20ProfileScopeToAttributesFilter {
                              final Principal principal,
                              final RegisteredService registeredService,
                              final Set<String> scopes,
-                             final OAuth20AccessToken accessToken)
+                             final OAuth20Token accessToken)
             throws Throwable {
         return principal;
     }

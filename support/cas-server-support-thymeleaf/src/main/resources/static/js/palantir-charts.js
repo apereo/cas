@@ -1050,25 +1050,26 @@ function startPrometheusRefresh() {
 
 async function refreshPrometheusCharts() {
     if (!isPalantirPollingContextActive(Tabs.SYSTEM, "#prometheusmetrics-tab")) {
-        return;
+        return null;
     }
     if (!prometheusInitialized) {
         await initializePrometheusChartData();
-        return;
+        return prometheusInitialized;
     }
-    await fetchAndUpdateAllCharts();
+    return fetchAndUpdateAllCharts();
 }
 
 async function fetchAndUpdateAllCharts() {
     if (!isPalantirPollingContextActive(Tabs.SYSTEM, "#prometheusmetrics-tab")
         || Object.keys(prometheusCharts).length === 0) {
-        return;
+        return null;
     }
 
     try {
         const response = await fetch(prometheusEndpointUrl);
         if (!response.ok) {
-            return;
+            console.error(`Prometheus metrics could not be read: ${response.status}`);
+            return false;
         }
 
         const metricsText = await response.text();
@@ -1079,8 +1080,10 @@ async function fetchAndUpdateAllCharts() {
         }
     } catch (error) {
         console.error(error);
+        return false;
     }
     await updateNavigationSidebar();
+    return true;
 }
 
 function parsePrometheusMetrics(text) {

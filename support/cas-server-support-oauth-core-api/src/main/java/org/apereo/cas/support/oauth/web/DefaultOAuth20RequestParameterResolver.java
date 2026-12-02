@@ -283,6 +283,14 @@ public class DefaultOAuth20RequestParameterResolver implements OAuth20RequestPar
     }
 
     @Override
+    public Set<String> resolveRequestedAudience(final HttpServletRequest request) {
+        return resolveRequestParameter(request, OAuth20Constants.AUDIENCE, String[].class)
+            .map(Arrays::stream)
+            .orElseGet(Stream::empty)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    @Override
     public boolean isAuthorizedResourceForService(final HttpServletRequest request,
                                                   final OAuthRegisteredService registeredService) {
         val allowedResources = resolveAllowedResources(registeredService);
@@ -338,8 +346,7 @@ public class DefaultOAuth20RequestParameterResolver implements OAuth20RequestPar
         }
         val clientId = resolveRequestParameter(request, OAuth20Constants.CLIENT_ID)
             .map(String::valueOf).orElse(StringUtils.EMPTY);
-        val clientSecret = resolveRequestParameter(request, OAuth20Constants.CLIENT_SECRET)
-            .map(String::valueOf).orElse(StringUtils.EMPTY);
+        val clientSecret = StringUtils.defaultIfBlank(request.getParameter(OAuth20Constants.CLIENT_SECRET), StringUtils.EMPTY);
         return Pair.of(clientId, clientSecret);
     }
 

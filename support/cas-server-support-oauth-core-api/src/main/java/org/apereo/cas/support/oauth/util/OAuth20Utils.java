@@ -16,10 +16,13 @@ import org.apereo.cas.support.oauth.profile.OAuth20UserProfile;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.services.RegisteredServiceOAuthResourceMatcher;
 import org.apereo.cas.support.oauth.validator.DPoPBoundAccessTokenDowngradeException;
+import org.apereo.cas.support.oauth.validator.OAuth20ClientSecretValidator;
 import org.apereo.cas.support.oauth.validator.OAuth20ProofOfPossessionValidator;
 import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidTargetException;
 import org.apereo.cas.support.oauth.web.OAuth20RequestParameterResolver;
 import org.apereo.cas.support.oauth.web.response.accesstoken.OAuth20TokenGeneratedResult;
+import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
+import org.apereo.cas.ticket.InvalidTicketException;
 import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.Ticket;
 import org.apereo.cas.ticket.TransientSessionTicket;
@@ -78,6 +81,11 @@ public class OAuth20Utils {
      * Property of the redeemed-code record that lists the tokens issued from the code.
      */
     public static final String REDEEMED_CODE_TOKENS = "oauthTokensIssuedFromCode";
+
+    /**
+     * Property of the token exchange record that lists the tokens exchanged from a subject token.
+     */
+    public static final String EXCHANGED_TOKENS = "oauthTokensExchangedFromSubject";
 
     private static final String X509_CERTIFICATE_REQUEST_ATTRIBUTE = "jakarta.servlet.request.X509Certificate";
 
@@ -460,17 +468,62 @@ public class OAuth20Utils {
         }
         val tokens = Objects.requireNonNullElseGet(redeemedCode.getProperty(REDEEMED_CODE_TOKENS, List.class), List::of);
         var revoked = 0L;
+        val visited = new HashSet<String>();
         for (val token : tokens) {
-            val tokenId = token.toString();
-            if (ticketRegistry.getTicket(tokenId) instanceof final OAuth20RefreshToken refreshToken) {
-                for (val accessTokenId : refreshToken.getAccessTokens()) {
-                    revoked += ticketRegistry.deleteTicket(accessTokenId);
-                }
-            }
-            revoked += ticketRegistry.deleteTicket(tokenId);
+            revoked += revokeToken(ticketRegistry, token.toString(), visited);
         }
         ticketRegistry.deleteTicket(recordId);
         LOGGER.warn("Authorization code [{}] was presented again after it was redeemed; revoked [{}] token(s) issued from it", code, revoked);
+        return revoked;
+    }
+
+    /**
+     * The id of the ticket that records the tokens exchanged from a subject token (RFC 8693), so that revoking the subject
+     * token revokes them as well without searching the registry for them.
+     *
+     * @param subjectTokenId the subject token id
+     * @return the record ticket id
+     */
+    public static String getExchangedTokensTicketId(final String subjectTokenId) {
+        return TransientSessionTicketFactory.normalizeTicketId(DigestUtils.sha256(EXCHANGED_TOKENS + ':' + subjectTokenId));
+    }
+
+    /**
+     * Revoke a token: a refresh token together with the access tokens issued from it, and any token together with the
+     * tokens exchanged from it (RFC 8693), and those exchanged from them in turn. A token exchanged from a revoked token
+     * acts on the same grant, so it does not outlive it.
+     *
+     * @param ticketRegistry the ticket registry
+     * @param tokenId        the token id
+     * @return the number of tickets deleted
+     * @throws Exception the exception
+     */
+    public static long revokeToken(final TicketRegistry ticketRegistry, final String tokenId) throws Exception {
+        return revokeToken(ticketRegistry, tokenId, new HashSet<>());
+    }
+
+    private static long revokeToken(final TicketRegistry ticketRegistry, final String tokenId,
+                                    final Set<String> visited)
+            throws Exception {
+        if (StringUtils.isBlank(tokenId) || !visited.add(tokenId)) {
+            return 0L;
+        }
+        var revoked = 0L;
+        if (ticketRegistry.getTicket(tokenId) instanceof final OAuth20RefreshToken refreshToken) {
+            for (val accessTokenId : List.copyOf(refreshToken.getAccessTokens())) {
+                revoked += revokeToken(ticketRegistry, accessTokenId, visited);
+            }
+        }
+        revoked += ticketRegistry.deleteTicket(tokenId);
+        val recordId = getExchangedTokensTicketId(tokenId);
+        if (ticketRegistry.getTicket(recordId) instanceof final TransientSessionTicket exchangeRecord) {
+            val exchangedTokens = Objects.requireNonNullElseGet(exchangeRecord.getProperty(EXCHANGED_TOKENS, List.class), List::of);
+            for (val exchangedToken : exchangedTokens) {
+                revoked += revokeToken(ticketRegistry, exchangedToken.toString(), visited);
+            }
+            ticketRegistry.deleteTicket(recordId);
+            LOGGER.debug("Revoked the tokens [{}] exchanged from [{}]", exchangedTokens, tokenId);
+        }
         return revoked;
     }
 
@@ -537,21 +590,60 @@ public class OAuth20Utils {
 
     /**
      * Read the client id and secret of the HTTP Basic {@code Authorization} header of a client authentication request.
-     * Both are form-url-decoded, as clients encode them before HTTP Basic encoding (RFC 6749, section 2.3.1).
+     * Both are form-url-decoded, as clients encode them before HTTP Basic encoding (RFC 6749, section 2.3.1). Some clients
+     * skip that encoding, so a value that is not valid form-url-encoding, such as one with a {@code %} that starts no
+     * escape, is taken as sent; {@link #isValidClientSecret(OAuth20ClientSecretValidator, OAuthRegisteredService, String, HttpServletRequest)}
+     * also accepts a secret as sent.
      *
      * @param request the request
      * @return the client id and secret, if the request carries the header
      * @throws BadCredentialsException when the header is not a Basic one or cannot be decoded
      */
     public Optional<Pair<String, String>> readClientBasicAuthorization(final HttpServletRequest request) throws BadCredentialsException {
-        return readBasicAuthorization(request).map(credentials -> {
-            try {
-                return Pair.of(URLDecoder.decode(credentials.getLeft(), StandardCharsets.UTF_8),
-                    URLDecoder.decode(credentials.getRight(), StandardCharsets.UTF_8));
-            } catch (final IllegalArgumentException e) {
-                throw new BadCredentialsException("Client credentials of the basic auth header are not form-url-encoded", e);
-            }
-        });
+        return readBasicAuthorization(request).map(credentials ->
+            Pair.of(decodeClientCredential(credentials.getLeft()), decodeClientCredential(credentials.getRight())));
+    }
+
+    /**
+     * Whether the client secret is valid for the service. A secret read from the HTTP Basic {@code Authorization} header
+     * is form-url-decoded (RFC 6749, section 2.3.1); clients that send it without form-url-encoding it first, as the MCP
+     * SDKs do, turn a {@code +} into a space or a {@code %} escape into another character once it is decoded. When the
+     * secret checked is the decoded secret of that header, the secret as sent in the header is checked along with it.
+     * Either way only the secret of the service is accepted, and a mismatch is reported once.
+     *
+     * @param clientSecretValidator the client secret validator
+     * @param registeredService     the registered service
+     * @param clientSecret          the client secret to check
+     * @param request               the request that carries it
+     * @return true if the client secret, or the secret as sent in the Basic header, is valid
+     */
+    public boolean isValidClientSecret(final OAuth20ClientSecretValidator clientSecretValidator,
+                                       final OAuthRegisteredService registeredService,
+                                       final String clientSecret, final HttpServletRequest request) {
+        val clientSecrets = new ArrayList<String>();
+        clientSecrets.add(clientSecret);
+        findClientSecretAsSent(request, clientSecret).ifPresent(clientSecrets::add);
+        return clientSecretValidator.validate(registeredService, clientSecrets);
+    }
+
+    private static Optional<String> findClientSecretAsSent(final HttpServletRequest request, final String decodedClientSecret) {
+        try {
+            return readBasicAuthorization(request)
+                .map(Pair::getRight)
+                .filter(sentSecret -> !sentSecret.equals(decodedClientSecret) && decodeClientCredential(sentSecret).equals(decodedClientSecret));
+        } catch (final BadCredentialsException e) {
+            LOGGER.trace("Failed to read client secret from Basic authorization header", e);
+            return Optional.empty();
+        }
+    }
+
+    private static String decodeClientCredential(final String value) {
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        } catch (final IllegalArgumentException e) {
+            LOGGER.trace("Failed to decode client credential", e);
+            return value;
+        }
     }
 
     /**
@@ -744,6 +836,52 @@ public class OAuth20Utils {
                 return ((OAuth20AccessToken) token).getExpiresIn();
             })
             .orElse(0L);
+    }
+
+    /**
+     * Resolve the access token CAS keeps for a token a client presents: the identifier of the access token, or the JWT
+     * CAS issued for it. A JWT is verified with the keys of the application its header names, or else with the default
+     * keys, exactly as it was signed, and only its identifier is read. The access token found in the registry, not the
+     * claims of the JWT, carries the principal, scopes, client and single sign-on session, so a JWT that names no
+     * access token, or one CAS cannot verify, is refused.
+     *
+     * @param ticketRegistry        the ticket registry
+     * @param accessTokenJwtBuilder the access token JWT builder
+     * @param token                 the token as presented
+     * @return the access token
+     */
+    public static OAuth20AccessToken resolveAccessToken(final TicketRegistry ticketRegistry,
+                                                        final JwtBuilder accessTokenJwtBuilder,
+                                                        final String token) {
+        val accessTokenId = OAuth20JwtAccessTokenEncoder.toDecodableCipher(accessTokenJwtBuilder).decode(token);
+        if (StringUtils.isBlank(accessTokenId)) {
+            throw new IllegalArgumentException("Token cannot be verified or names no access token");
+        }
+        return ticketRegistry.getTicket(accessTokenId, OAuth20AccessToken.class);
+    }
+
+    /**
+     * Resolve the refresh token CAS keeps for a token a client presents: the identifier of the refresh token, or the JWT
+     * CAS issued for it, read as the refresh token grant reads it. A refresh token that is unknown or has expired is
+     * refused.
+     *
+     * @param ticketRegistry        the ticket registry
+     * @param accessTokenJwtBuilder the access token JWT builder
+     * @param token                 the token as presented
+     * @return the refresh token
+     */
+    public static OAuth20RefreshToken resolveRefreshToken(final TicketRegistry ticketRegistry,
+                                                          final JwtBuilder accessTokenJwtBuilder,
+                                                          final String token) {
+        val refreshTokenId = OAuth20JwtAccessTokenEncoder.toDecodableCipher(accessTokenJwtBuilder).decode(token);
+        if (StringUtils.isBlank(refreshTokenId)) {
+            throw new IllegalArgumentException("Token cannot be verified or names no refresh token");
+        }
+        val refreshToken = ticketRegistry.getTicket(refreshTokenId, OAuth20RefreshToken.class);
+        if (refreshToken == null || refreshToken.isExpired()) {
+            throw new InvalidTicketException(refreshTokenId);
+        }
+        return refreshToken;
     }
 
     /**

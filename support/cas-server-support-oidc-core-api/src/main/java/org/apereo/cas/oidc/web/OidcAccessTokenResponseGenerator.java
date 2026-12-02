@@ -6,8 +6,10 @@ import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.services.OidcRegisteredService;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
+import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.OAuth20TokenExchangeTypes;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestException;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20AccessTokenResponseResult;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20DefaultAccessTokenResponseGenerator;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
@@ -19,6 +21,7 @@ import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
 import org.apereo.cas.util.function.FunctionUtils;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
+import org.jose4j.jwt.NumericDate;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -48,6 +51,9 @@ public class OidcAccessTokenResponseGenerator extends OAuth20DefaultAccessTokenR
 
     @Override
     protected Map<String, Object> getAccessTokenResponseModel(final OAuth20AccessTokenResponseResult result) {
+        if (result.getGrantType() == OAuth20GrantTypes.TOKEN_EXCHANGE && result.getRequestedTokenType() == OAuth20TokenExchangeTypes.ID_TOKEN) {
+            return buildIdTokenResponseModelForTokenExchange(result);
+        }
         val accessToken = result.getGeneratedToken().getAccessToken();
         val model = super.getAccessTokenResponseModel(result);
 
@@ -65,12 +71,59 @@ public class OidcAccessTokenResponseGenerator extends OAuth20DefaultAccessTokenR
         return model;
     }
 
+    /**
+     * Complete the response of a token exchange that issues an access token. Native SSO, which exchanges an ID token, also
+     * returns an ID token when the {@code openid} scope is granted (OpenID Connect Native SSO for Mobile Apps 1.0,
+     * section 4.4).
+     *
+     * @param result the result
+     * @param model  the response model
+     */
     protected void buildResponseModelForTokenExchange(final OAuth20AccessTokenResponseResult result, final Map<String, Object> model) {
-        if (result.getRequestedTokenType() == OAuth20TokenExchangeTypes.ID_TOKEN) {
-            val accessToken = result.getGeneratedToken().getAccessToken();
-            accessToken.map(at -> resolveToken(at, OAuth20AccessToken.class)).ifPresent(at -> collectIdToken(result, at, model));
-        }
         model.put(OAuth20Constants.ISSUED_TOKEN_TYPE, result.getRequestedTokenType().getType());
+        if (result.getSubjectTokenType() == OAuth20TokenExchangeTypes.ID_TOKEN && model.containsKey(OAuth20Constants.ACCESS_TOKEN)) {
+            result.getGeneratedToken().getAccessToken()
+                .map(token -> resolveToken(token, OAuth20AccessToken.class))
+                .filter(token -> token.getScopes().contains(OidcConstants.StandardScopes.OPENID.getScope()))
+                .ifPresent(token -> collectIdToken(result, token, model));
+        }
+    }
+
+    /**
+     * Build the response of a token exchange that issues an ID token (RFC 8693, section 2.2.1): the ID token is the issued
+     * token, carried in {@code access_token} with the token type {@code N_A}, as it is not an access token, and its own
+     * lifetime. The access token it is generated from is not issued, so the ID token carries no access token hash, and
+     * the request is refused when no ID token can be issued, without the {@code openid} scope.
+     *
+     * @param result the result
+     * @return the response model
+     */
+    protected Map<String, Object> buildIdTokenResponseModelForTokenExchange(final OAuth20AccessTokenResponseResult result) {
+        val accessToken = result.getGeneratedToken().getAccessToken()
+            .map(token -> resolveToken(token, OAuth20AccessToken.class))
+            .orElseThrow(() -> new OAuth20InvalidRequestException("No token is issued for the token exchange"));
+        val idToken = FunctionUtils.doUnchecked(() -> configurationContext.getObject().getIdTokenGeneratorService().generate(
+            IdTokenGenerationContext.builder()
+                .accessToken(accessToken)
+                .userProfile(result.getUserProfile())
+                .responseType(OAuth20ResponseTypes.ID_TOKEN)
+                .grantType(result.getGrantType())
+                .registeredService((OAuthRegisteredService) result.getRegisteredService())
+                .build()));
+        if (idToken == null) {
+            throw new OAuth20InvalidRequestException("An ID token cannot be issued without the %s scope"
+                .formatted(OidcConstants.StandardScopes.OPENID.getScope()));
+        }
+        val model = new LinkedHashMap<String, Object>();
+        model.put(OAuth20Constants.ACCESS_TOKEN, idToken.token());
+        model.put(OAuth20Constants.ISSUED_TOKEN_TYPE, OAuth20TokenExchangeTypes.ID_TOKEN.getType());
+        model.put(OAuth20Constants.TOKEN_TYPE, OAuth20Constants.TOKEN_TYPE_NOT_APPLICABLE);
+        val expiresIn = FunctionUtils.doUnchecked(() -> idToken.claims().getExpirationTime().getValue() - NumericDate.now().getValue());
+        model.put(OAuth20Constants.EXPIRES_IN, Math.max(0L, expiresIn));
+        if (!accessToken.getScopes().isEmpty()) {
+            model.put(OAuth20Constants.SCOPE, String.join(" ", accessToken.getScopes()));
+        }
+        return model;
     }
 
     protected void collectIdToken(final OAuth20AccessTokenResponseResult result,

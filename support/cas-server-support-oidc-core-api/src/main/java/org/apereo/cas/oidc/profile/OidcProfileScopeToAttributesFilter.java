@@ -16,7 +16,7 @@ import org.apereo.cas.services.RegisteredServiceAttributeReleasePolicyContext;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20ProfileScopeToAttributesFilter;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.ticket.AuthenticationAwareTicket;
-import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
+import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.util.function.FunctionUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -47,7 +47,7 @@ public class OidcProfileScopeToAttributesFilter extends DefaultOAuth20ProfileSco
                                       final Principal givenPrincipal,
                                       final RegisteredService registeredService,
                                       final Set<String> scopes,
-                                      final OAuth20AccessToken accessToken)
+                                      final OAuth20Token accessToken)
             throws Throwable {
         val principal = super.filter(service, givenPrincipal, registeredService, scopes, accessToken);
         if (registeredService instanceof final OidcRegisteredService oidcService) {
@@ -58,7 +58,7 @@ public class OidcProfileScopeToAttributesFilter extends DefaultOAuth20ProfileSco
 
     protected @Nullable Principal filterClaimsForOidcService(final Service service,
                                                              final Principal givenPrincipal,
-                                                             final OAuth20AccessToken accessToken,
+                                                             final OAuth20Token accessToken,
                                                              final Principal filteredPrincipal,
                                                              final Set<String> scopes,
                                                              final OidcRegisteredService oidcService)
@@ -75,7 +75,7 @@ public class OidcProfileScopeToAttributesFilter extends DefaultOAuth20ProfileSco
     }
 
     protected void filterAttributesByAccessTokenRequestedClaims(final OidcRegisteredService oidcService,
-                                                                final OAuth20AccessToken accessToken,
+                                                                final OAuth20Token accessToken,
                                                                 final Principal principal,
                                                                 final Map<String, List<Object>> attributes) {
         val userInfo = OAuth20Utils.parseUserInfoRequestClaims(accessToken);
@@ -95,7 +95,7 @@ public class OidcProfileScopeToAttributesFilter extends DefaultOAuth20ProfileSco
                                                                 final Principal principal,
                                                                 final Service service,
                                                                 final OidcRegisteredService registeredService,
-                                                                final OAuth20AccessToken accessToken) {
+                                                                final OAuth20Token accessToken) {
         if (scopes.isEmpty()) {
             LOGGER.info("No defined scopes are available to instruct attribute release policies for [{}]. "
                     + "CAS will NOT authorize the collection of resolved claims for release to [{}]",
@@ -148,7 +148,7 @@ public class OidcProfileScopeToAttributesFilter extends DefaultOAuth20ProfileSco
         final Principal principal,
         final Service service,
         final OidcRegisteredService oidcService,
-        final OAuth20AccessToken accessToken)
+        final OAuth20Token accessToken)
             throws Throwable {
         val serviceScopes = oidcService.getScopes();
         LOGGER.trace("Scopes assigned to service definition [{}] are [{}]", oidcService.getName(), serviceScopes);

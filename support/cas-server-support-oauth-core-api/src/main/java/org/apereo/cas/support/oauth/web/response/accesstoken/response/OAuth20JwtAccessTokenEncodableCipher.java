@@ -47,7 +47,6 @@ class OAuth20JwtAccessTokenEncodableCipher implements EncodableCipher<String, St
     private final Service service;
     private final String issuer;
     private final boolean forceEncodeAsJwt;
-    private String tokenAudience;
 
     /**
      * Encode the token as a JWT, when the client or CAS asks for one, signed or encrypted with the keys of the client
@@ -144,16 +143,13 @@ class OAuth20JwtAccessTokenEncodableCipher implements EncodableCipher<String, St
     }
 
     /**
-     * Determine the audience of the JWT access token. The audience requested by a token exchange is used on its own,
-     * so the exchanged token is never valid at the resources of the subject token. Otherwise, the audience is the one
-     * token introspection reports as well; see {@link OAuth20Utils#determineAudience(OAuthRegisteredService, OAuth20Token)}.
+     * Determine the audience of the JWT access token, the one token introspection reports as well; see
+     * {@link OAuth20Utils#determineAudience(OAuthRegisteredService, OAuth20Token)}. A token issued by a token exchange
+     * carries the target services of the request as its audience, so it is never valid at the resources of the subject token.
      *
      * @return the audience
      */
     protected Set<String> determineServiceAudience() {
-        if (StringUtils.isNotBlank(tokenAudience)) {
-            return Set.of(tokenAudience);
-        }
         return OAuth20Utils.determineAudience((OAuthRegisteredService) registeredService, token);
     }
 

@@ -17,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
-import org.jooq.lambda.Unchecked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -87,13 +86,12 @@ public abstract class BaseOAuth20Controller<T extends OAuth20ConfigurationContex
 
     protected void revokeToken(final OAuth20RefreshToken token) throws Exception {
         LOGGER.debug("Revoking refresh token [{}] and all associated access tokens", token.getId());
-        token.getAccessTokens().removeIf(Unchecked.predicate(this::revokeToken));
         revokeToken(token.getId());
     }
 
     protected boolean revokeToken(final String token) throws Exception {
-        LOGGER.debug("Revoking token [{}]", token);
-        return getConfigurationContext().getTicketRegistry().deleteTicket(token) > 0;
+        LOGGER.debug("Revoking token [{}] and the tokens exchanged from it", token);
+        return OAuth20Utils.revokeToken(getConfigurationContext().getTicketRegistry(), token) > 0;
     }
 
     protected Pair<String, String> getAccessTokenFromRequest(final HttpServletRequest request) {
