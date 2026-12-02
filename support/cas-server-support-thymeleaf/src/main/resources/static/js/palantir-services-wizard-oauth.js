@@ -164,7 +164,33 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         paramName: "tokenExchangePolicy.allowedAudience",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the audience allowed for token exchange, separated by comma."
+        title: "Define the audiences allowed for token exchange, as regular expressions separated by comma, each matching a whole audience while ignoring case. Every requested audience must be allowed."
+    }).data("renderer", function (value) {
+        return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
+    });
+
+    createInputField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        labelTitle: "Allowed Subject Client IDs (separated by comma)",
+        name: "registeredServiceOAuthTokenExchangePolicyAllowedSubjectClientIds",
+        paramName: "tokenExchangePolicy.allowedSubjectClientIds",
+        required: false,
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        title: "Define the client ids, as regular expressions separated by comma, each matching a whole client id case-sensitively, whose tokens this application may exchange. An application always exchanges its own tokens."
+    }).data("renderer", function (value) {
+        return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
+    });
+
+    createInputField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        labelTitle: "Allowed Actor Client IDs (separated by comma)",
+        name: "registeredServiceOAuthTokenExchangePolicyAllowedActorClientIds",
+        paramName: "tokenExchangePolicy.allowedActorClientIds",
+        required: false,
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        title: "Define the client ids, as regular expressions separated by comma, each matching a whole client id case-sensitively, whose tokens this application may present as the actor token. An application always acts with its own tokens."
     }).data("renderer", function (value) {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
     });
@@ -177,7 +203,7 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         paramName: "tokenExchangePolicy.allowedTokenTypes",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the token types allowed for token exchange, separated by comma."
+        title: "Define the token types allowed for token exchange, as regular expressions separated by comma, each matching a whole token type while ignoring case."
     }).data("renderer", function (value) {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
     });
@@ -190,9 +216,48 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
         paramName: "tokenExchangePolicy.allowedActorTokenTypes",
         required: false,
         containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
-        title: "Define the actor token types allowed for token exchange, separated by comma."
+        title: "Define the actor token types allowed for token exchange, as regular expressions separated by comma, each matching a whole token type while ignoring case."
     }).data("renderer", function (value) {
         return ["java.util.HashSet", value.split(",").filter(v => v != null && v !== "")];
+    });
+
+    createSelectField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        labelTitle: "Require Actor Token:",
+        paramName: "tokenExchangePolicy.requireActorToken",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        options: [
+            {value: "", text: "UNDEFINED", selected: true},
+            {value: "true", text: "TRUE"},
+            {value: "false", text: "FALSE"}
+        ],
+        helpText: "Specifies whether token exchange is delegation only: a request without an actor token is refused. The device secret of native SSO is not an actor."
+    });
+
+    createSelectField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        labelTitle: "Allow Refresh Token Subject:",
+        paramName: "tokenExchangePolicy.allowRefreshTokenSubject",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        options: [
+            {value: "", text: "UNDEFINED", selected: true},
+            {value: "true", text: "TRUE"},
+            {value: "false", text: "FALSE"}
+        ],
+        helpText: "Specifies whether the application may exchange its own refresh tokens. Refresh tokens of other applications are never exchanged, and exchanging a refresh token does not rotate it."
+    });
+
+    createInputField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        labelTitle: "Maximum Time to Live",
+        name: "registeredServiceOAuthTokenExchangePolicyMaxTimeToLive",
+        paramName: "tokenExchangePolicy.maxTimeToLive",
+        required: false,
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        title: "Define the longest an exchanged access, ID or refresh token, or the refresh token of native SSO, may live, as an ISO-8601 duration such as PT5M or a number of seconds. Exchanged tokens never outlive the subject token either."
     });
 
     createMappedInputField({

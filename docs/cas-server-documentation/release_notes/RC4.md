@@ -137,7 +137,7 @@ release:
       area: operations
     - type: changed
       title: etcd configuration source
-      text: keeps the values it read at startup or at the last refresh and no longer defines an `etcdClient` bean; custom code that used that bean opens its own client.
+      text: keeps the values it read at startup or at the last refresh. The `etcdClient` bean is replaced by `etcdClientFactory`, which returns a new client each time; a deployment that overrode `etcdClient`, for example to add credentials or TLS, overrides `etcdClientFactory` instead.
       section: Other Stuff
       area: operations
   spotlight:
@@ -675,6 +675,126 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
 ### OAuth & OpenID Connect
 {: .changed data-area="oidc"}
 
+- {: .fixed data-area="oidc"} The claims of a [DPoP proof](../authentication/OIDC-Authentication-DPoP.html) no longer become
+  attributes of the client that sent it; CAS keeps only the proof and the thumbprint of its key. The client signs its
+  proof with a key of its own choosing, so a proof that named another `client_id` could make the token endpoint act
+  for that client, for instance to redeem its authorization codes, and other claims reached the client's attributes.
+- {: .fixed data-area="oidc"} Security: with [native SSO](../authentication/OIDC-Authentication-NativeSSO-MobileApps.html),
+  which is on by default, a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) accepted an ID token
+  as the subject token without its device secret, so any client allowed to exchange tokens that held another application's
+  ID token could obtain tokens for its user, even once the ID token had expired. An ID token is now accepted only with the
+  device secret it is bound to, while its single sign-on session is valid; other requests are refused with `invalid_request`.
+- {: .fixed data-area="oidc"} Security: tokens issued by a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  no longer outlive the subject token. They expire no later than the subject token and belong to its single sign-on
+  session; they used to start a full lifetime of their own outside any session, so exchanging a token again and again
+  kept access alive after the subject token had expired and after logout.
+- {: .action data-area="oidc"} Security: an application exchanges tokens issued to other applications only when the
+  `allowedSubjectClientIds` of its [token exchange policy](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  list them, and presents actor tokens issued to other applications only when its `allowedActorClientIds` list them;
+  other requests are refused with `invalid_request`. Any application allowed to exchange tokens used to be able to
+  turn another application's token into one of its own, and to name any party whose token it held as the actor. An
+  actor token bound to a DPoP key or client certificate now needs the same proof as a bound subject token. Without `allowedAudience` in the policy, a requested audience must
+  be the client id of a registered application, or the OpenID Connect issuer, and is otherwise refused with
+  `invalid_target`; any audience used to be accepted. Applications that exchange or act with tokens of other
+  applications, native SSO included, must list them.
+- {: .fixed data-area="oidc"} Security: a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) whose
+  actor token the policy does not accept is refused; it used to be issued without the actor, impersonating the subject
+  instead of acting for it. The actor of a delegated subject token is kept, and nested under a new actor as RFC 8693
+  describes; it used to be dropped, so exchanging a delegated token gave a plain token for its subject.
+- {: .fixed data-area="oidc"} Refused [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html#errors)
+  requests receive the errors of RFC 8693: `invalid_request` for an invalid request, subject or actor token, or one the
+  token exchange policy does not accept, and `invalid_target` for a resource or audience the policy does not allow. Most
+  of them used to be answered with `invalid_grant`.
+- {: .fixed data-area="oidc"} Security: a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) of an
+  ID token, as subject or actor, no longer turns the authenticated client into the user. The user of the ID token used to
+  take over the client's profile, so it carried the client's attributes next to the ID token's own claims (`aud`, `exp`,
+  `sid`, `ds_hash` and the like), the requesting client's attributes could satisfy the `requiredActorTokenAttributes` of
+  the token exchange policy for an ID-token actor, and the rest of the request saw the user, or the actor, as the
+  authenticated client. The user is now built from the ID token's subject and its user claims alone.
+- {: .action data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html#supported-exchanges)
+  that requests an ID token returns it the way RFC 8693 describes: in `access_token`, with the token type `N_A` and the
+  ID token's own lifetime in `expires_in`, and with no `id_token` member. The response used to carry the ID token in
+  `id_token`, next to an access token that was never stored and could not be used, labelled `Bearer`, and the ID token's
+  `at_hash` was computed over that token. Clients that read `id_token` must read `access_token` instead. An ID token is
+  now issued only to OpenID Connect applications with the `openid` scope, expires no later than the subject token, and
+  other requests for one are refused with `invalid_request`.
+- {: .action data-area="oidc"} [Native SSO](../authentication/OIDC-Authentication-NativeSSO-MobileApps.html#token-exchange-request)
+  follows the specification more closely. An exchange for an access token also returns an ID token when `openid` is
+  granted, and a refresh token, in the same single sign-on session, when the application receives refresh tokens. The
+  issuer sent as the `audience` no longer becomes the audience of the issued tokens. The device secret is no longer
+  recorded as the actor of the issued tokens, is subject to the `allowedActorTokenTypes` of the token exchange policy,
+  and is compared exactly and in constant time. An application that does not bypass the approval prompt is refused with
+  `interaction_required`, since CAS cannot obtain the end-user's consent without the end-user; applications that use
+  native SSO must bypass the approval prompt. The `device-secret` token type no longer needs to be listed in
+  `allowedTokenTypes`, which only governs the requested token type. Validating the request no longer looks up the
+  application of the ID token twice.
+- {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) honors every
+  `resource` and `audience` parameter the request repeats, as RFC 8693 allows: each is checked against the application
+  and its token exchange policy, and the exchanged token is issued for all of them. Only the first of each used to be
+  read, so further targets were neither checked nor granted, and the token's audience was the first audience or else the
+  first resource. A `resource` that is not an absolute URI without a fragment is refused with `invalid_target`.
+- {: .action data-area="oidc"} Security: the `allowedAudience`, `allowedTokenTypes`, `allowedActorTokenTypes` and
+  `requiredActorTokenAttributes` of a [token exchange policy](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  must match the whole value, still ignoring case, and every requested audience must be allowed. A pattern used to
+  match any part of the value, so an allowed `https://api\.example\.org` also allowed `https://api.example.org.evil.com`
+  and a required `admin` was met by `not-admin`, and a request passed when any one of its audiences was allowed.
+  Policies that relied on partial matches, such as `jwt` for the JWT token type, must spell out the whole value or use
+  wildcards, such as `.*jwt`.
+- {: .changed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) reads each
+  token, application and single sign-on session it needs once per request: what the validation of the request resolves
+  is reused to build the exchanged token. An exchange with an actor token used to read the ticket registry twice for each
+  token, and native SSO verified the ID token three times and read its single sign-on session twice.
+- {: .action data-area="oidc"} Tokens issued by a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  record the token exchange grant type, which token introspection and access tokens issued as JWTs report as
+  `grant_type`, instead of the grant type of the subject token: resource servers that read it see
+  `urn:ietf:params:oauth:grant-type:token-exchange`. Exchanged tokens keep how the user signed in, the time, the
+  authentication methods and the multifactor authentication context, so their `auth_time`, `amr` and `acr` no longer
+  go missing, and access token customizations now apply to them.
+- {: .fixed data-area="oidc"} An ID token issued without an access token, for the `id_token` response type or by a
+  [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) that asks for an ID token, is built from an
+  access token that is never stored. That access token no longer counts toward, or is refused by, the
+  [maximum number of active access tokens](../authentication/OAuth-Authentication-TokenExpirationPolicy.html) of the
+  application, and it is no longer tracked as a descendant of the single sign-on session, where it took up a slot.
+- {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) of a token
+  issued to another client issues the exchanged token for a service of the requesting client, as other grants do. It
+  carried the service of the other client, which the issuer of token introspection, the attribute release of the user
+  profile and ID token, and the count of active access tokens were then based on.
+- {: .new data-area="oidc"} The [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) policy of an
+  application can require an actor token, `requireActorToken`, so that its exchanges are always delegation and never
+  impersonate the subject, and can cap the lifetime of exchanged tokens, `maxTimeToLive`: exchanged access and ID tokens
+  and the refresh token of native SSO live no longer than that. Palantir edits both.
+- {: .new data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) can issue a
+  refresh token to applications that are given refresh tokens, as the issued token itself. It expires no later than the
+  subject token, the access tokens refreshed from it keep its audience, actor and lifetime limit, and revoking the subject
+  token revokes them; stateless ticket registries issue none. An application can also exchange its own refresh tokens
+  when its token exchange policy allows it, which Palantir edits; refresh tokens of other applications are always
+  refused. Custom extensions that filter released attributes by scope now receive the token as any OAuth token rather
+  than an access token.
+- {: .fixed data-area="oidc"} The record CAS keeps of the tokens issued from a redeemed authorization code, with
+  `cas.authn.oauth.code.remove-related-access-tokens`{: .cas-setting}, no longer counts toward the
+  [maximum number of active access tokens](../authentication/OAuth-Authentication-TokenExpirationPolicy.html) of the
+  application while it lasts.
+- {: .fixed data-area="oidc"} Security: revoking the subject token of a
+  [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) revokes the tokens exchanged from it, and
+  those exchanged from them in turn. They outlived it before: the revocation endpoint, the refresh token that issued the
+  subject token, an authorization code presented again, and the token management endpoint removed only the token they
+  were given. Exchanged tokens are recorded under their subject token in a record that expires with them. Deleting a
+  refresh token through the token management endpoint now also revokes the access tokens issued from it, as the
+  revocation endpoint does.
+- {: .fixed data-area="oidc"} Security: tokens issued by a [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html)
+  are bound to the [DPoP](../authentication/OIDC-Authentication-DPoP.html) key or client certificate the request proves,
+  as tokens of other grants are, and a DPoP-bound or certificate-bound subject token is only exchanged along with proof of
+  its key or its certificate. Exchanged tokens used to be plain bearer tokens, and a bound token could be exchanged by
+  anyone who held it.
+- {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) accepts access
+  tokens issued as JWTs, as `jwt` or `access_token` subject and actor tokens. They are verified with the keys of the
+  application they were issued to, which OpenID Connect uses to sign them, and everything else comes from the access
+  token CAS keeps. They used to be checked against the default keys only and against claims CAS does not issue, so the
+  exchange failed.
+- {: .fixed data-area="oidc"} [Audit records](../audits/Audits.html) of issued ID tokens and of user profile requests
+  name the application by its URL only. They used to record the whole request behind the token, so the client
+  credentials of the `Authorization` header, the PKCE `code_verifier`, cookies and other request parameters reached the
+  audit log in clear text. Services written to the CAS logs no longer show those request details either.
 - {: .fixed data-area="oidc"} Authorization responses returned in the [URI fragment](../authentication/OAuth-Authentication-Clients-ResponseMode.html)
   percent-encode their parameters as the specification requires. A `state` that carried JSON or other reserved characters,
   as 1Password's "Unlock with SSO" now sends, failed the redirect with a server error, and values with `&`, `=`, `#` or
@@ -864,6 +984,10 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   hint, one of its logout URLs, or a registered service; otherwise the session ends without a redirect. An ID token
   hint that is not a JWT, names no registered client or whose signature cannot be verified is answered with `400`
   instead of a server error.
+- {: .fixed data-area="oidc"} [Client secrets](../authentication/OIDC-Authentication-AccessToken-AuthMethods.html) that
+  contain characters such as `%`, `+` or `&` work at the token, introspection and other client authentication endpoints.
+  A posted client secret was URL-decoded a second time, which refused or changed it, and a secret sent in the Basic header
+  without the form-encoding of RFC 6749, as MCP clients do, is now accepted as sent too.
 
 ### OpenID Federation
 {: .changed data-area="oidc"}
@@ -997,18 +1121,41 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   the principal attributes listed in `cas.mcp.oauth.required-attributes`{: .cas-setting}, resolved for the person when the token
   is used rather than taken from the attributes released to the client; they match nobody by default, and the
   audit record of a call names the OAuth client. The `AI.mcp-oauth` feature toggle turns it off.
+- {: .new data-area="oidc"} The [MCP server](../installation/Admin-MCP-Server.html#oauth-access-tokens) accepts
+  sender-constrained access tokens, which it used to refuse: a DPoP-bound token with a DPoP proof of each request (RFC 9449),
+  checked as at the other CAS protected resources, nonce included, and a certificate-bound token over a mutual TLS connection
+  that presents its certificate (RFC 8705). Challenges follow the scheme the token was presented with, and the protected resource
+  metadata lists the algorithms accepted for DPoP proofs.
 - {: .new data-area="operations"} The [MCP server](../installation/Admin-MCP-Server.html#tools-that-change-cas) can offer
   tools that change CAS: end the single sign-on sessions of a person with single logout, release throttled logins, turn an
   application on or off, change a log level, revoke OAuth tokens and consent decisions, and remove trusted devices,
   one-time password devices and WebAuthn devices. They are turned off by default, are turned on with the `AI.mcp-write`
   feature toggle, and require the new `MCP_OPERATOR` role. With an OAuth access token, that role also requires the
   `mcp:write` scope and the principal attributes listed in `cas.mcp.oauth.operator-required-attributes`{: .cas-setting},
-  which match nobody by default.
+  which match nobody by default. When such a person calls one of these tools with a token that lacks `mcp:write`, the
+  request is refused with `403 insufficient_scope` naming the scope, so MCP clients ask for it and try again.
 - {: .fixed data-area="operations"} The [MCP server](../installation/Admin-MCP-Server.html#transport) answers requests to
   open a stream of server-initiated messages with `405 Method Not Allowed`, as the Streamable HTTP transport allows. Such
   requests used to stay open without a response status, so clients that wait for it before finishing initialization,
   such as Antigravity, never connected. Messages the transport refuses, such as a request without a session, are answered
   with a JSON-RPC error response instead of the serialized server exception and its stack trace.
+- {: .new data-area="operations"} The [MCP server](../installation/Admin-MCP-Server.html#tools) gains tools to explain
+  ticket and token expiration, describe the login webflow, preview the ticket validation response an application receives,
+  geolocate addresses and list group memberships, and, when the features are included, to list OAuth tokens, read and compare
+  [service history](../services/Configuring-Service-Version-History.html), report password management status, inspect client
+  certificates, decode JWT service tickets, check Heimdall authorization, resolve OpenID Federation trust chains and list
+  verifiable credentials. [Tools that change CAS](../installation/Admin-MCP-Server.html#tools-that-change-cas) can now also
+  rotate client secrets with a grace period, save service definitions while keeping redacted secrets, refresh SAML2 service
+  provider metadata, unlock accounts and send test notifications to a person's own email or phone.
+- {: .new data-area="operations"} [Tools that change CAS](../installation/Admin-MCP-Server.html#confirmation) ask the person
+  at the MCP client to confirm each call through elicitation before they run, and do nothing when the person declines;
+  such calls are audited as `MCP_TOOL_CALL_NOT_CONFIRMED`. Clients without elicitation keep working, with a warning.
+  The MCP server also offers [prompts](../installation/Admin-MCP-Server.html#prompts) to diagnose a failed login, onboard a
+  SAML2 service provider and audit an OpenID Connect client. Ending sessions and refreshing SAML2 metadata
+  report their progress to clients that ask for it.
+- {: .fixed data-area="operations"} With the [MCP server](../installation/Admin-MCP-Server.html) included, HTTP Basic
+  authentication applies to the MCP endpoint only, so OAuth and OpenID Connect clients that authenticate to the token
+  endpoint with HTTP Basic are no longer refused there.
 
 ### Attribute Release
 {: .fixed data-area="attributes"}
@@ -1360,6 +1507,7 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   a value that cannot be encrypted is no longer written to the logs in plain text.
 - {: .fixed data-area="operations"} The [etcd configuration source](../configuration/Configuration-Server-Management-SpringCloud-Etcd.html)
   keeps working after a refresh: it keeps the values it read and opens its own client for each refresh or update, where
-  the shared client used to be closed with the bootstrap context after the first refresh.
+  the shared client used to be closed with the bootstrap context after the first refresh. Clients come from the
+  `etcdClientFactory` bean, which a deployment can override to add credentials or TLS.
 
 {% include release-footer.html %}

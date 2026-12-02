@@ -2,6 +2,7 @@ package org.apereo.cas.support.oauth.web.mgmt;
 
 import module java.base;
 import org.apereo.cas.configuration.CasConfigurationProperties;
+import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
 import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.Ticket;
@@ -111,7 +112,7 @@ public class OAuth20TokenManagementEndpoint extends BaseCasActuatorEndpoint {
     public void deleteToken(@Selector final String token) throws Exception {
         val ticket = getToken(token);
         if (ticket instanceof OAuth20Token) {
-            ticketRegistry.getObject().deleteTicket(ticket.getId());
+            OAuth20Utils.revokeToken(ticketRegistry.getObject(), ticket.getId());
         }
     }
 

@@ -4,8 +4,11 @@ import module java.base;
 import org.apereo.cas.AbstractOAuth20Tests;
 import org.apereo.cas.authentication.CoreAuthenticationTestUtils;
 import org.apereo.cas.support.oauth.OAuth20Constants;
+import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.ticket.Ticket;
+import org.apereo.cas.ticket.TransientSessionTicketImpl;
 import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
+import org.apereo.cas.ticket.expiration.NeverExpiresExpirationPolicy;
 import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
 import org.apereo.cas.ticket.registry.TicketRegistry;
 import org.apereo.cas.ticket.registry.TicketRegistryQueryCriteria;
@@ -73,6 +76,26 @@ class OAuth20TokenManagementEndpointTests extends AbstractOAuth20Tests {
                 .with(csrf())
                 .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().is2xxSuccessful());
+    }
+
+    @Test
+    void verifyDeletingTokenRevokesExchangedTokens() throws Throwable {
+        val registeredService = getRegisteredService("example3", "secret", new LinkedHashSet<>());
+        servicesManager.save(registeredService);
+        val principal = createPrincipal();
+        val subjectToken = addAccessToken(principal, registeredService);
+        val exchanged = addAccessToken(principal, registeredService);
+        val properties = new HashMap<String, Serializable>();
+        properties.put(OAuth20Utils.EXCHANGED_TOKENS, new ArrayList<>(List.of(exchanged.getId())));
+        ticketRegistry.addTicket(new TransientSessionTicketImpl(OAuth20Utils.getExchangedTokensTicketId(subjectToken.getId()),
+            NeverExpiresExpirationPolicy.INSTANCE, null, properties));
+
+        mockMvc.perform(delete("/actuator/oauthTokens/{token}", subjectToken.getId())
+                .with(csrf())
+                .accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().is2xxSuccessful());
+        assertNull(ticketRegistry.getTicket(subjectToken.getId()));
+        assertNull(ticketRegistry.getTicket(exchanged.getId()));
     }
 
     @Test

@@ -9,6 +9,12 @@ Writing the scenario scripts themselves is in the `cas-puppeteer-scenarios` skil
 
 ## run.sh and init scripts
 
+- Pub/Sub's emulator transport beans are conditional on `spring.cloud.gcp.pubsub.emulator-host` during AOT.
+  `nativeFeatureModulesForInstance` carries that scenario property into native builds along with CAS feature flags;
+  setting it only at runtime leaves the image using cloud transports and failing with permission denied. Verify the
+  generated subscriber/publisher transport provider beans. Scenario `buildScript` hooks belong to WAR conventions
+  and are not applied by the native webapp build.
+
 - `ci/tests/puppeteer/run.sh` runs a scenario's `initScript` entries with `eval "source ${script}"`, so they execute in the runner's own shell. An `exit` on the success path therefore terminates the whole scenario run, which looks like the scenario dying silently right after the init script's last line of output. Let a successful init script fall off the end, and reserve `exit 1` for the failure path, which is what that exit is there for. `ci/tests/ldap/run-ad-server.sh` still carries an `exit 0` early return for the already-running case and has the same hazard.
 - Init scripts are sourced, so `set -e`, `set -u` or `pipefail` in one would stay on for the rest of `run.sh`; 17 scenarios source such a script, and a leaked `set -e` made a failing test exit `run.sh` at its first attempt with code 1 (whole-script retry) instead of 5 after its in-process attempts. `run.sh` turns those options off after each init script, so do not rely on them persisting.
 - `initScript` entries run once *per instance*, right before that instance starts; `bootstrapScript` runs once for the scenario. A multi-instance scenario whose nodes share a backend (Pulsar, MySQL, MongoDB, Kafka, Redis) must start it from `bootstrapScript`: as an init script it is restarted under the first node before the second one starts, which wipes its state and leaves node 1's connections to reconnect (or not) to a fresh server. The symptom is node 1 silently missing everything node 2 publishes.

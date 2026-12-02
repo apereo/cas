@@ -93,9 +93,12 @@ Protocol behavior (token errors, resource indicators, discovery, DPoP, client ID
   `getAuthenticatedUserProfile`, which throws when there is none).
 - The profile of a request is one live object: the instance in the request attribute, which client authentication, the
   access-token interceptor and the login interceptor set before the endpoint runs. Writes such as
-  `DefaultOAuth20ProofOfPossessionValidator.adjustUserProfile` (DPoP thumbprint, client id) and the token-exchange and JWT
-  bearer extractors' `setId`/`addAttribute` reach it, and later reads in the same request see them. Do not replace it with a copy:
-  `BaseAccessTokenGrantRequestExtractor.extract` reads the profile again after the subclass changed it.
+  `DefaultOAuth20ProofOfPossessionValidator.adjustUserProfile` (DPoP thumbprint, client id) reach it, and later reads in the
+  same request see them. Do not replace it with a copy: `BaseAccessTokenGrantRequestExtractor.extract` reads the profile
+  again after the subclass ran.
+- A user that a grant reads from a token (an ID-token subject or actor of token exchange, a JWT bearer assertion) gets a
+  `DefaultOAuth20UserProfile` of its own; never `setId` the request's profile or copy token claims onto it. That profile
+  stays the client, and so does `AccessTokenRequestContext.userProfile`, which the response and its ID token read.
 - A profile read from the session store is a copy when sessions are replicated (`TicketRegistryCasSessionStore` serializes
   it): writes to it are lost unless it is stored again, and tests cannot `assertSame` it. The login interceptor puts the
   session profile in the request attribute, so the authorize and device approval endpoints work on that one instance.
@@ -105,9 +108,9 @@ Protocol behavior (token errors, resource indicators, discovery, DPoP, client ID
   through a request attribute on the same request or the `DISSESSIONOauthOidcServerSupport` cookie on the next one.
 - `getAuthenticationHandlerName()` is the authentication handler name of the CAS authentication built from the profile
   (also audited as `authn_methods`), one of the `OAuth20UserProfile.*_HANDLER_NAME` constants: `OAuth20BasicUserProfile` for
-  the user who signed in, `OAuth20CommonProfile` for clients and access tokens, `OAuth20X509Profile` for certificates,
-  `OAuth20AnonymousProfile` for device code polling (they were pac4j class names before 8.1). Renaming them changes audit
-  records and `authn_methods`; do it with a release note.
+  the user who signed in, `OAuth20CommonProfile` for clients, access tokens and token-exchanged ID tokens,
+  `OAuth20X509Profile` for certificates, `OAuth20AnonymousProfile` for device code polling (they were pac4j class names
+  before 8.1). Renaming them changes audit records and `authn_methods`; do it with a release note.
 - Attribute semantics follow pac4j: `null` values are ignored and collection values merge into one distinct list;
   `getAttribute` is `@Nullable`, so guard `.toString()` calls.
 - `AccessTokenRequestContext` is Java-serialized into pushed authorization request tickets; changing the profile type breaks

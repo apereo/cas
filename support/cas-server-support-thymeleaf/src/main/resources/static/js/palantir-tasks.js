@@ -368,7 +368,7 @@ async function initializeScheduledTasksOperations() {
      */
     async function refreshThreadDump() {
         if (!CasActuatorEndpoints.threadDump()) {
-            return;
+            return null;
         }
         try {
             const response = await $.get(CasActuatorEndpoints.threadDump());
@@ -382,19 +382,28 @@ async function initializeScheduledTasksOperations() {
             }
             threadDumpTable.draw(false);
             updateThreadDumpChart(threadStates);
+            return null;
         } catch (xhr) {
             console.error("Error fetching thread dump:", xhr);
-            displayBanner(xhr);
+            return xhr;
         }
     }
 
+    let tasksFailing = false;
+
     async function refreshTasksMetrics() {
-        await Promise.all([initializeJvmMetrics(), refreshThreadDump()]);
+        const failures = (await Promise.all([initializeJvmMetrics().then(() => null, xhr => xhr), refreshThreadDump()]))
+            .filter(failure => failure !== null);
+        if (failures.length > 0 && !tasksFailing) {
+            displayBanner(failures[0]);
+        }
+        tasksFailing = failures.length > 0;
+        return !tasksFailing;
     }
 
     if (CasActuatorEndpoints.metrics() || CasActuatorEndpoints.threadDump()) {
-        await refreshTasksMetrics();
-        PalantirPolling.every("tasks", refreshTasksMetrics, {tab: Tabs.TASKS, status: "#threaddump-tab"});
+        const refreshTasks = PalantirPolling.every("tasks", refreshTasksMetrics, {tab: Tabs.TASKS, status: "#threaddump-tab"});
+        await refreshTasks();
     }
 }
 
@@ -422,8 +431,7 @@ async function initializeJvmMetrics() {
         return new Promise((resolve, reject) =>
             $.get(`${CasActuatorEndpoints.metrics()}/${encodeURIComponent(metricName)}`, response => resolve(response.measurements[0].value)).fail((xhr, status, error) => {
                 console.error("Error fetching data:", error);
-                displayBanner(xhr);
-                reject(error);
+                reject(xhr);
             })
         );
     }

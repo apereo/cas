@@ -9,6 +9,8 @@ import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.validator.CertificateBoundAccessTokenRequiredException;
 import org.apereo.cas.support.oauth.validator.token.OAuth20AuthorizationPendingException;
 import org.apereo.cas.support.oauth.validator.token.OAuth20ExpiredTokenException;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InteractionRequiredException;
+import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestException;
 import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidTargetException;
 import org.apereo.cas.support.oauth.validator.token.device.InvalidOAuth20DeviceTokenException;
 import org.apereo.cas.support.oauth.validator.token.device.ThrottledOAuth20DeviceUserCodeApprovalException;
@@ -77,7 +79,11 @@ public class OAuth20AccessTokenEndpointController<T extends OAuth20Configuration
 
         OAuth20InvalidTargetException.class.getName(),
         new AccessTokenExceptionResponses(OAuth20Constants.INVALID_TARGET,
-            "Requested resource is invalid or not authorized for this client")
+            "Requested resource is invalid or not authorized for this client"),
+
+        OAuth20InvalidRequestException.class.getName(),
+        new AccessTokenExceptionResponses(OAuth20Constants.INVALID_REQUEST,
+            "The request is invalid or names a token that is not accepted for it")
     );
 
     private final AuditableExecution accessTokenGrantAuditableRequestExtractor;
@@ -117,6 +123,9 @@ public class OAuth20AccessTokenEndpointController<T extends OAuth20Configuration
         } catch (final OAuth20InvalidTargetException e) {
             LOGGER.warn(e.getMessage());
             return OAuth20Utils.writeError(response, OAuth20Constants.INVALID_TARGET, e.getMessage());
+        } catch (final OAuth20InteractionRequiredException e) {
+            LOGGER.info(e.getMessage());
+            return OAuth20Utils.writeError(response, OAuth20Constants.INTERACTION_REQUIRED, e.getMessage());
         } catch (final InvalidDPoPNonceException e) {
             LOGGER.info("DPoP proof of the access token request carries no valid nonce; a fresh nonce is provided");
             return OAuth20Utils.writeError(response, OAuth20Constants.USE_DPOP_NONCE, e.getMessage());

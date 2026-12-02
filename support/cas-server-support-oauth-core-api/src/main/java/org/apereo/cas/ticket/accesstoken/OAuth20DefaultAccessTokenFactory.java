@@ -54,6 +54,13 @@ public class OAuth20DefaultAccessTokenFactory implements OAuth20AccessTokenFacto
             jwtBuilder, servicesManager, descendantTicketsTrackingPolicy);
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * An access token created for the response type {@code id_token} only carries what an ID token is built from: it is
+     * never issued or stored, so it is neither tracked under the single sign-on session nor counted toward, or refused
+     * by, the maximum number of active access tokens. It keeps the single sign-on session, which the ID token is tied to.
+     */
     @Override
     public OAuth20AccessToken create(final Service service,
                                      final Authentication authentication,
@@ -67,8 +74,9 @@ public class OAuth20DefaultAccessTokenFactory implements OAuth20AccessTokenFacto
                                      final OAuth20GrantTypes grantType)
             throws Throwable {
         val registeredService = OAuth20Utils.getRegisteredOAuthServiceByClientId(jwtBuilder.getServicesManager(), clientId);
+        val issued = responseType != OAuth20ResponseTypes.ID_TOKEN;
         var limitReached = false;
-        if (ticketGrantingTicket != null) {
+        if (issued && ticketGrantingTicket != null) {
             val maxNumberOfTokensAllowed = getMaxNumberOfAccessTokensAllowed(registeredService);
             if (maxNumberOfTokensAllowed > 0) {
                 limitReached = descendantTicketsTrackingPolicy.countTicketsFor(ticketGrantingTicket, service) >= maxNumberOfTokensAllowed
@@ -88,7 +96,9 @@ public class OAuth20DefaultAccessTokenFactory implements OAuth20AccessTokenFacto
         accessToken.setResources(resources);
         
         FunctionUtils.doIfNotNull(service, _ -> accessToken.setTenantId(service.getTenant()));
-        descendantTicketsTrackingPolicy.trackTicket(ticketGrantingTicket, accessToken);
+        if (issued) {
+            descendantTicketsTrackingPolicy.trackTicket(ticketGrantingTicket, accessToken);
+        }
         return accessToken;
     }
 

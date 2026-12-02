@@ -39,6 +39,7 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apereo.inspektr.audit.annotation.Audit;
 import org.jose4j.jwt.JwtClaims;
+import org.jose4j.jwt.MalformedClaimException;
 import org.jose4j.jwt.NumericDate;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
@@ -141,6 +142,9 @@ public class OidcIdTokenGeneratorService extends BaseIdTokenGeneratorService<Oid
         LOGGER.debug("Calculated ID token aud claim to be [{}]", audience);
 
         buildExpirationClaim(claims, oidcRegisteredService);
+        if (context.getGrantType() == OAuth20GrantTypes.TOKEN_EXCHANGE) {
+            limitExpirationToAccessToken(claims, accessToken);
+        }
 
         claims.setIssuedAtToNow();
         claims.setNotBeforeMinutesInThePast(Beans.newDuration(oidc.getCore().getSkew()).toMinutes());
@@ -237,6 +241,21 @@ public class OidcIdTokenGeneratorService extends BaseIdTokenGeneratorService<Oid
         claims.setExpirationTime(expirationDate);
 
         LOGGER.debug("Calculated ID token expiration claim to be [{}]", expirationDate);
+    }
+
+    /**
+     * Limit the lifetime of an ID token issued by a token exchange to that of the access token it is generated from, which
+     * ends with the subject token: the exchange does not extend the validity of the token it starts from (RFC 8693, section 2.1).
+     *
+     * @param claims      the claims
+     * @param accessToken the access token
+     * @throws MalformedClaimException the malformed claim exception
+     */
+    protected void limitExpirationToAccessToken(final JwtClaims claims, final OAuth20AccessToken accessToken) throws MalformedClaimException {
+        val accessTokenExpiration = NumericDate.fromSeconds(accessToken.getCreationTime().toEpochSecond() + accessToken.getExpiresIn());
+        if (claims.getExpirationTime() == null || claims.getExpirationTime().isAfter(accessTokenExpiration)) {
+            claims.setExpirationTime(accessTokenExpiration);
+        }
     }
 
     protected void buildAuthenticationContextClassRef(final JwtClaims claims,

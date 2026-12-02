@@ -16,6 +16,7 @@ dependencies {
     compileOnly libraries.graalvmsdk
     implementation libraries.graalvmpolyglot
     implementation libraries.bouncycastle
+    implementation libraries.hibernatevalidator
     
     testImplementation libraries.graalvmsdk
     

@@ -45,6 +45,13 @@ without Gradle is in `cas-handoff`; general conventions stay in AGENTS.md.
   Conventions in AGENTS.md). Enhanced `for` loops use `val`/`var` too.
 - Not allowed or discouraged: `@SneakyThrows` (Checkstyle; use the `FunctionUtils` helpers for checked exceptions),
   `@Cleanup` (prefer try-with-resources), `@Synchronized` and `synchronized` (use `CasReentrantLock`).
+- `FunctionUtils.throwIf` declares `throws Throwable`: use it only in methods that declare `throws Throwable` (as
+  `validateInternal` does); elsewhere write `if (...) { throw ...; }`, or the compile fails with an unreported exception.
+  The consumer forms of `doIfNotNull` and `doIfNotBlank` handle checked exceptions themselves and are safe anywhere.
+- Error Prone treats `x.get() instanceof final Type t` as a null check when `get()` already returns `Type`
+  (`BadInstanceof`, an error under `-Werror`): use a local and `!= null`.
+- With Error Prone on (CI), return types must not mix mutable and immutable collections across branches
+  (`MixedMutabilityReturnType`): return `new LinkedHashSet<>()` beside `new LinkedHashSet<>(...)`, not `Set.of()`.
 - `lombok.config` adds `@lombok.Generated` to generated code, which keeps it out of coverage reports; do not hand-write
   generated-looking code to "help" coverage.
 

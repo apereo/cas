@@ -71,16 +71,43 @@ class OAuth20DefaultAccessTokenFactoryTests extends AbstractOAuth20Tests {
             assertInstanceOf(OAuth20AccessTokenExpirationPolicy.class, token.getExpirationPolicy());
         }
 
+        @Test
+        void verifyAccessTokenForIdTokenIsNotCounted() throws Throwable {
+            val registeredService = getRegisteredService(UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString());
+            registeredService.setAccessTokenExpirationPolicy(new DefaultRegisteredServiceOAuthAccessTokenExpirationPolicy("PT10S", "PT10S", 1));
+            servicesManager.save(registeredService);
+
+            val tgt = new MockTicketGrantingTicket("casuser");
+            ticketRegistry.addTicket(tgt);
+            val issued = createAccessToken(tgt, registeredService);
+            ticketRegistry.addTicket(issued);
+            ticketRegistry.updateTicket(tgt);
+            assertEquals(1, tgt.getDescendantTickets().size());
+            assertThrows(IllegalArgumentException.class, () -> createAccessToken(tgt, registeredService));
+
+            val forIdToken = createAccessToken(tgt, registeredService, OAuth20ResponseTypes.ID_TOKEN);
+            assertSame(tgt, forIdToken.getTicketGrantingTicket());
+            assertEquals(1, tgt.getDescendantTickets().size());
+        }
+
         private OAuth20AccessToken createAccessToken(
             final TicketGrantingTicket ticketGrantingTicket,
             final OAuthRegisteredService registeredService)
+                throws Throwable {
+            return createAccessToken(ticketGrantingTicket, registeredService, OAuth20ResponseTypes.CODE);
+        }
+
+        private OAuth20AccessToken createAccessToken(
+            final TicketGrantingTicket ticketGrantingTicket,
+            final OAuthRegisteredService registeredService,
+            final OAuth20ResponseTypes responseType)
                 throws Throwable {
             return defaultAccessTokenFactory.create(
                 RegisteredServiceTestUtils.getService(registeredService.getServiceId()),
                 RegisteredServiceTestUtils.getAuthentication(),
                 ticketGrantingTicket,
                 Set.of("Scope1", "Scope2"), Set.of("https://api.example.org/"), null, registeredService.getClientId(), Map.of(),
-                OAuth20ResponseTypes.CODE, OAuth20GrantTypes.AUTHORIZATION_CODE);
+                responseType, OAuth20GrantTypes.AUTHORIZATION_CODE);
         }
     }
 
