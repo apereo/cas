@@ -16,6 +16,7 @@ import org.apereo.cas.authentication.principal.WebApplicationService;
 import org.apereo.cas.authentication.principal.resolvers.EchoingPrincipalResolver;
 import org.apereo.cas.authentication.surrogate.SurrogateAuthenticationService;
 import org.apereo.cas.configuration.CasConfigurationProperties;
+import org.apereo.cas.configuration.model.support.scim.ScimProperties;
 import org.apereo.cas.consent.ConsentDecisionBuilder;
 import org.apereo.cas.consent.ConsentRepository;
 import org.apereo.cas.consent.InMemoryConsentRepository;
@@ -76,6 +77,7 @@ import org.apereo.cas.pm.PasswordHistoryService;
 import org.apereo.cas.pm.PasswordManagementService;
 import org.apereo.cas.pm.impl.history.PasswordHistoryEntity;
 import org.apereo.cas.scim.v2.ScimService;
+import org.apereo.cas.scim.v2.access.DefaultScimService;
 import org.apereo.cas.services.CasRegisteredService;
 import org.apereo.cas.services.OidcRegisteredService;
 import org.apereo.cas.services.ServicesManager;
@@ -87,10 +89,15 @@ import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
 import org.apereo.cas.ticket.registry.TicketRegistry;
 import org.apereo.cas.token.JwtBuilder;
 import org.apereo.cas.trusted.authentication.api.MultifactorAuthenticationTrustStorage;
+import org.apereo.cas.util.junit.EnabledIfListeningOnPort;
 import org.apereo.cas.version.EntityHistoryRepository;
 import org.apereo.cas.web.support.ThrottledSubmissionsStore;
 import org.apereo.cas.webauthn.storage.WebAuthnCredentialRepository;
 import com.nimbusds.jwt.JWTClaimsSet;
+import de.captaingoldfish.scim.sdk.common.constants.ResourceTypeNames;
+import de.captaingoldfish.scim.sdk.common.resources.Group;
+import de.captaingoldfish.scim.sdk.common.resources.User;
+import de.captaingoldfish.scim.sdk.common.resources.multicomplex.Member;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGetGroupsResult;
 import edu.internet2.middleware.grouperClient.ws.beans.WsGroup;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
@@ -526,12 +533,8 @@ class CasMcpAutoConfigurationTests {
         val grouperFacade = mock(GrouperFacade.class);
         when(grouperFacade.getGroupsForSubjectId("casuser")).thenReturn(List.of(result));
 
-        val scimService = mock(ScimService.class);
-        when(scimService.findUser(any(), eq("casuser"))).thenThrow(new IllegalStateException("SCIM server is unreachable"));
-
         val beanFactory = new StaticListableBeanFactory();
         beanFactory.addBean("grouper", new GrouperGroupMembershipSource(providerOf(GrouperFacade.class, grouperFacade)));
-        beanFactory.addBean("scim", new ScimGroupMembershipSource(providerOf(ScimService.class, scimService)));
         beanFactory.addBean("syncope", new SyncopeGroupMembershipSource(new CasConfigurationProperties()));
         beanFactory.addBean("failing", new CasMcpGroupMembershipSource() {
             @Override
@@ -550,9 +553,27 @@ class CasMcpAutoConfigurationTests {
         val bySource = memberships.sources().stream()
             .collect(Collectors.toMap(CasGroupMembershipTools.GroupSource::source, Function.identity()));
         assertEquals(List.of("apereo:staff"), bySource.get("Grouper").groups());
-        assertEquals("SCIM server is unreachable", bySource.get("SCIM").error());
         assertEquals("Unreachable", bySource.get("Failing").error());
         assertFalse(bySource.containsKey("Apache Syncope"));
+    }
+
+    @Test
+    @EnabledIfListeningOnPort(port = 9666)
+    void verifyScimGroupMembershipSource() throws Exception {
+        val properties = new ScimProperties().setTarget("http://localhost:9666/scim/v2").setUsername("scim-user").setPassword("changeit");
+        val scimService = new DefaultScimService(properties);
+        val requestBuilder = scimService.getScimRequestBuilder(Optional.empty());
+        val username = "mcp-" + UUID.randomUUID();
+        val user = new User();
+        user.setUserName(username);
+        val created = scimService.createUser(requestBuilder, user).orElseThrow();
+        val groupName = "MCP-" + UUID.randomUUID();
+        val member = Member.builder().value(created.getId().orElseThrow()).type(ResourceTypeNames.USER).build();
+        assertTrue(scimService.createOrUpdateGroups(requestBuilder, Group.builder().displayName(groupName).members(List.of(member)).build()));
+
+        val source = new ScimGroupMembershipSource(providerOf(ScimService.class, scimService));
+        assertEquals(Optional.of(List.of(groupName)), source.findGroups(username));
+        assertEquals(Optional.of(List.of()), source.findGroups("unknown-" + UUID.randomUUID()));
     }
 
     @Test
