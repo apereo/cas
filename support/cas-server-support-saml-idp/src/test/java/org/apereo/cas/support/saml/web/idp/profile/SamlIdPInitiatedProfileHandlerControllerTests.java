@@ -70,6 +70,28 @@ class SamlIdPInitiatedProfileHandlerControllerTests extends BaseSamlIdPConfigura
     }
 
     @Test
+    void verifyRegisteredShire() throws Throwable {
+        val request = new MockHttpServletRequest();
+        request.addParameter(SamlIdPConstants.PROVIDER_ID, samlRegisteredService.getServiceId());
+        request.addParameter(SamlIdPConstants.SHIRE, "https://sp.testshib.org/Shibboleth.sso/SAML2/POST");
+        request.addParameter(SamlIdPConstants.TARGET, "relay-state");
+        val response = new MockHttpServletResponse();
+        val mv = idpInitiatedSamlProfileHandlerController.handleIdPInitiatedSsoRequest(response, request);
+        assertEquals(HttpStatus.FOUND, mv.getStatus());
+    }
+
+    @Test
+    void verifyUnregisteredShire() {
+        val request = new MockHttpServletRequest();
+        request.addParameter(SamlIdPConstants.PROVIDER_ID, samlRegisteredService.getServiceId());
+        request.addParameter(SamlIdPConstants.SHIRE, "https://unregistered.example.org/acs");
+        request.addParameter(SamlIdPConstants.TARGET, "relay-state");
+        val response = new MockHttpServletResponse();
+        assertThrows(MessageDecodingException.class,
+            () -> idpInitiatedSamlProfileHandlerController.handleIdPInitiatedSsoRequest(response, request));
+    }
+
+    @Test
     void verifyBadServiceWithNoMetadata() {
         val request = new MockHttpServletRequest();
 

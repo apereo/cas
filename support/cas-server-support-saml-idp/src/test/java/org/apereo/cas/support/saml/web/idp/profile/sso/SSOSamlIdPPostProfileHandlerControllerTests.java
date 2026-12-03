@@ -4,6 +4,7 @@ import org.apereo.cas.authentication.PrincipalException;
 import org.apereo.cas.mock.MockTicketGrantingTicket;
 import org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy;
 import org.apereo.cas.support.saml.BaseSamlIdPConfigurationTests;
+import org.apereo.cas.support.saml.SamlException;
 import org.apereo.cas.support.saml.SamlProtocolConstants;
 import org.apereo.cas.support.saml.SamlUtils;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
@@ -76,6 +77,27 @@ class SSOSamlIdPPostProfileHandlerControllerTests extends BaseSamlIdPConfigurati
         request.addParameter(SamlProtocolConstants.PARAMETER_SAML_REQUEST, EncodingUtils.encodeBase64(xml));
         val mv = controller.handleSaml2ProfileSsoPostRequest(response, request);
         assertEquals(HttpStatus.FOUND, mv.getStatus());
+    }
+
+    @Test
+    @Order(2)
+    void verifyPostRequestWithInvalidOptionalSignature() throws Throwable {
+        val request = new MockHttpServletRequest();
+        request.setMethod("POST");
+        val response = new MockHttpServletResponse();
+        val adaptor = SamlRegisteredServiceMetadataAdaptor.get(samlRegisteredServiceCachingMetadataResolver,
+            samlRegisteredService, samlRegisteredService.getServiceId()).orElseThrow();
+        assertFalse(adaptor.isAuthnRequestsSigned());
+        val authnRequest = signAuthnRequest(request, response, getAuthnRequest());
+        authnRequest.setAssertionConsumerServiceURL("https://unregistered.example.org/acs");
+        val xml = SamlUtils.transformSamlObject(openSamlConfigBean, authnRequest).toString();
+        request.addParameter(SamlProtocolConstants.PARAMETER_SAML_REQUEST, EncodingUtils.encodeBase64(xml));
+
+        val mv = controller.handleSaml2ProfileSsoPostRequest(response, request);
+        assertEquals(HttpStatus.BAD_REQUEST, mv.getStatus());
+        assertEquals(CasWebflowConstants.VIEW_ID_SERVICE_ERROR, mv.getViewName());
+        assertInstanceOf(SamlException.class,
+            mv.getModel().get(CasWebflowConstants.ATTRIBUTE_ERROR_ROOT_CAUSE_EXCEPTION));
     }
 
     @Test

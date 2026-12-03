@@ -2,6 +2,7 @@ package org.apereo.cas.support.saml.web.idp.profile.builders.enc;
 
 import org.apereo.cas.support.saml.BaseSamlIdPConfigurationTests;
 import org.apereo.cas.support.saml.InMemoryResourceMetadataResolver;
+import org.apereo.cas.support.saml.SamlException;
 import org.apereo.cas.support.saml.SamlIdPUtils;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
 import org.apereo.cas.support.saml.services.idp.metadata.SamlRegisteredServiceMetadataAdaptor;
@@ -120,7 +121,8 @@ class SamlObjectSignatureValidatorTests extends BaseSamlIdPConfigurationTests {
         val request = new MockHttpServletRequest();
         val builder = new SAML2AuthnRequestBuilder();
         val authnRequest = builder.build(saml2MessageContext);
-        samlObjectSignatureValidator.verifySamlProfileRequest(authnRequest, adaptor, request, samlContext);
+        assertThrows(SamlException.class,
+            () -> samlObjectSignatureValidator.verifySamlProfileRequest(authnRequest, adaptor, request, samlContext));
     }
 
     @Test
@@ -144,18 +146,19 @@ class SamlObjectSignatureValidatorTests extends BaseSamlIdPConfigurationTests {
         handler.invoke(messageContext);
 
         assertDoesNotThrow(() -> samlObjectSignatureValidator.verifySamlProfileRequest(authnRequest, adaptor, request, samlContext));
+        assertTrue(samlContext.ensureSubcontext(SAMLPeerEntityContext.class).isAuthenticated());
     }
 
     @Test
-    void verifySamlAuthnRequestSignedMultipleCertificates() throws Throwable {
+    void verifySamlAuthnRequestWithoutSignatureMultipleCertificates() throws Throwable {
         setupTestContextFor("classpath:metadata/sp-metadata-multicerts.xml", "https://bard.zoom.us");
 
         val request = new MockHttpServletRequest();
         val builder = new SAML2AuthnRequestBuilder();
-        saml2ClientConfiguration.setAuthnRequestSigned(true);
         val authnRequest = builder.build(saml2MessageContext);
 
-        assertDoesNotThrow(() -> samlObjectSignatureValidator.verifySamlProfileRequest(authnRequest, adaptor, request, samlContext));
+        assertThrows(SamlException.class,
+            () -> samlObjectSignatureValidator.verifySamlProfileRequest(authnRequest, adaptor, request, samlContext));
     }
 
     @Test
@@ -173,7 +176,7 @@ class SamlObjectSignatureValidatorTests extends BaseSamlIdPConfigurationTests {
         val provider = new DefaultSignatureSigningParametersProvider(saml2ClientConfiguration);
         Objects.requireNonNull(secContext).setSignatureSigningParameters(provider.build(adaptor.getSsoDescriptor()));
 
-        assertDoesNotThrow(() -> samlObjectSignatureValidator.verifySamlProfileRequest(authnRequest, adaptor, request, samlContext));
-
+        assertThrows(SamlException.class,
+            () -> samlObjectSignatureValidator.verifySamlProfileRequest(authnRequest, adaptor, request, samlContext));
     }
 }
