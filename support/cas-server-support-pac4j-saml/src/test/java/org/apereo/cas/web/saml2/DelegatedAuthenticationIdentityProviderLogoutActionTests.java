@@ -86,6 +86,45 @@ class DelegatedAuthenticationIdentityProviderLogoutActionTests {
     }
 
     @Test
+    void verifyRedirectContinuationIsNotSubmittedByServer() throws Throwable {
+        val context = MockRequestContext.create(applicationContext).withUserAgent();
+        context.setMethod(HttpMethod.POST);
+        val clientName = "AutomaticPostLogoutClient";
+        prepCredential(context, UUID.randomUUID().toString(), clientName);
+        context.setParameter(Pac4jConstants.DEFAULT_CLIENT_NAME_PARAMETER, clientName);
+        try (val webServer = new MockWebServer(HttpStatus.OK)) {
+            webServer.start();
+            val continuation = SingleLogoutContinuation.builder()
+                .method(HttpMethod.GET)
+                .url("http://localhost:%s/slo?SAMLResponse=xyz".formatted(webServer.getPort()))
+                .build();
+            context.setRequestAttribute(SingleLogoutContinuation.class.getName(), continuation);
+            assertEquals(CasWebflowConstants.TRANSITION_ID_PROCEED, action.execute(context).getId());
+            assertSame(continuation, context.getHttpServletRequest().getAttribute(SingleLogoutContinuation.class.getName()));
+        }
+    }
+
+    @Test
+    void verifyFormContentContinuationIsNotSubmittedByServer() throws Throwable {
+        val context = MockRequestContext.create(applicationContext).withUserAgent();
+        context.setMethod(HttpMethod.POST);
+        val clientName = "AutomaticPostLogoutClient";
+        prepCredential(context, UUID.randomUUID().toString(), clientName);
+        context.setParameter(Pac4jConstants.DEFAULT_CLIENT_NAME_PARAMETER, clientName);
+        try (val webServer = new MockWebServer(HttpStatus.OK)) {
+            webServer.start();
+            val continuation = SingleLogoutContinuation.builder()
+                .method(HttpMethod.POST)
+                .url("http://localhost:%s/slo".formatted(webServer.getPort()))
+                .content("<form method='post'></form>")
+                .build();
+            context.setRequestAttribute(SingleLogoutContinuation.class.getName(), continuation);
+            assertEquals(CasWebflowConstants.TRANSITION_ID_PROCEED, action.execute(context).getId());
+            assertSame(continuation, context.getHttpServletRequest().getAttribute(SingleLogoutContinuation.class.getName()));
+        }
+    }
+
+    @Test
     void verifyPostBackChannelSaml2LogoutOperation() throws Throwable {
         val context = MockRequestContext.create(applicationContext);
         context.setMethod(HttpMethod.POST);
