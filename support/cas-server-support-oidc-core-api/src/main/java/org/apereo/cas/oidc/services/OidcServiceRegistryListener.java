@@ -13,13 +13,15 @@ import org.apereo.cas.services.OidcRegisteredService;
 import org.apereo.cas.services.RegisteredService;
 import org.apereo.cas.services.RegisteredServiceAttributeReleasePolicy;
 import org.apereo.cas.services.RegisteredServiceChainingAttributeReleasePolicy;
+import org.apereo.cas.services.RegisteredServiceProperty.RegisteredServiceProperties;
 import org.apereo.cas.services.ServiceRegistryListener;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 
 /**
- * This is {@link OidcServiceRegistryListener}.
+ * This is {@link OidcServiceRegistryListener}. A dynamically registered client loses the scopes that register or
+ * configure clients, should it carry them from an earlier registration.
  *
  * @author Misagh Moayyed
  * @since 6.1.0
@@ -82,6 +84,9 @@ public class OidcServiceRegistryListener implements ServiceRegistryListener {
 
     protected RegisteredService reconcile(final OidcRegisteredService oidcService) {
         LOGGER.trace("Reconciling OpenID Connect scopes and claims for [{}]", oidcService.getServiceId());
+        if (oidcService.getProperties().containsKey(RegisteredServiceProperties.OIDC_DYNAMIC_CLIENT_REGISTRATION.getPropertyName())) {
+            oidcService.getScopes().removeAll(List.of(OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+        }
 
         val definedServiceScopes = oidcService.getScopes();
         if (definedServiceScopes.isEmpty()) {

@@ -3,6 +3,7 @@ package org.apereo.cas.oidc.web.controllers.dynareg;
 import module java.base;
 import org.apereo.cas.configuration.support.Beans;
 import org.apereo.cas.oidc.OidcConfigurationContext;
+import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.dynareg.OidcClientRegistrationRequest;
 import org.apereo.cas.oidc.profile.OidcUserProfileSigningAndEncryptionService;
 import org.apereo.cas.services.DefaultRegisteredServiceContact;
@@ -170,6 +171,7 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
 
         val properties = context.getCasProperties();
         val supportedScopes = new HashSet<>(properties.getAuthn().getOidc().getDiscovery().getScopes());
+        supportedScopes.removeAll(List.of(OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE));
         registeredService.setScopes(supportedScopes);
         if (registeredService.getSupportedGrantTypes().isEmpty()) {
             registeredService.setSupportedGrantTypes(CollectionUtils.wrapHashSet(OAuth20GrantTypes.AUTHORIZATION_CODE.getType()));
