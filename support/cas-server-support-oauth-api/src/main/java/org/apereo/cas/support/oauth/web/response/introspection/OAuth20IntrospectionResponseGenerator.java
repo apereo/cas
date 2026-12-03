@@ -11,6 +11,7 @@ import org.springframework.core.Ordered;
  * @author Misagh Moayyed
  * @since 7.0.0
  */
+@FunctionalInterface
 public interface OAuth20IntrospectionResponseGenerator extends Ordered {
     /**
      * Generate introspection access token response.

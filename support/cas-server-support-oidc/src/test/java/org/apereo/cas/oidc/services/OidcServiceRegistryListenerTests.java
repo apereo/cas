@@ -111,6 +111,20 @@ class OidcServiceRegistryListenerTests extends AbstractOidcTests {
     }
 
     @Test
+    void verifyRegistrationScopesAreRemovedFromRegisteredClients() {
+        val scopes = Set.of(OidcConstants.StandardScopes.OPENID.getScope(),
+            OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE);
+        val defined = getOidcRegisteredService();
+        defined.setScopes(scopes);
+        assertEquals(scopes, ((OidcRegisteredService) oidcServiceRegistryListener.postLoad(defined)).getScopes());
+
+        val registered = getOidcRegisteredService().markAsDynamicallyRegistered();
+        registered.setScopes(scopes);
+        assertEquals(Set.of(OidcConstants.StandardScopes.OPENID.getScope()),
+            ((OidcRegisteredService) oidcServiceRegistryListener.postLoad(registered)).getScopes());
+    }
+
+    @Test
     void verifyOperationEmptyScopes() {
         var service = getOidcRegisteredService();
         service.getScopes().clear();

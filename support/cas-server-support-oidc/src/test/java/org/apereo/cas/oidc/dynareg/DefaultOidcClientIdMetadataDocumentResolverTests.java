@@ -86,6 +86,9 @@ class DefaultOidcClientIdMetadataDocumentResolverTests {
             assertEquals("none", service.getTokenEndpointAuthenticationMethod());
             assertFalse(service.isBypassApprovalPrompt());
             assertTrue(service.isGenerateRefreshToken());
+            assertTrue(service.isRenewRefreshToken());
+            assertFalse(service.getScopes().contains(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            assertFalse(service.getScopes().contains(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
             assertEquals(Integer.MAX_VALUE, service.getEvaluationOrder());
             assertTrue(OidcClientIdMetadataDocumentResolver.isClientIdMetadataDocumentClient(service));
             assertTrue(service.matches("http://127.0.0.1:3000/callback"));

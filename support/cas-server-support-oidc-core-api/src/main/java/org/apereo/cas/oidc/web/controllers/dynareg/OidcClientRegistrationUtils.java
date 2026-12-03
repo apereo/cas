@@ -10,6 +10,7 @@ import org.apereo.cas.services.OidcRedirectUriUtils;
 import org.apereo.cas.services.OidcRegisteredService;
 import org.apereo.cas.services.RegisteredServiceProperty;
 import org.apereo.cas.services.RegisteredServiceProperty.RegisteredServiceProperties;
+import org.apereo.cas.support.oauth.OAuth20ClientAuthenticationMethods;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
@@ -20,8 +21,10 @@ import org.apereo.cas.util.function.FunctionUtils;
 import lombok.experimental.UtilityClass;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.apache.hc.core5.net.URIBuilder;
 import org.jose4j.jwk.JsonWebKeySet;
+import org.jspecify.annotations.Nullable;
 
 /**
  * This is {@link OidcClientRegistrationUtils}.
@@ -54,6 +57,22 @@ public class OidcClientRegistrationUtils {
     }
 
     /**
+     * Whether a client that authenticates at the token endpoint with the given method uses a client secret: no method,
+     * which CAS treats as a secret sent in the request or in HTTP Basic, or one of the {@code client_secret_*} methods.
+     * Public clients ({@code none}) and clients that authenticate with keys or certificates are given no secret
+     * (RFC 7591, section 3.2.1).
+     *
+     * @param tokenEndpointAuthenticationMethod the token endpoint authentication method, if any
+     * @return true if the client uses a client secret
+     */
+    public static boolean usesClientSecret(@Nullable final String tokenEndpointAuthenticationMethod) {
+        return StringUtils.isBlank(tokenEndpointAuthenticationMethod)
+            || Stream.of(OAuth20ClientAuthenticationMethods.CLIENT_SECRET_BASIC, OAuth20ClientAuthenticationMethods.CLIENT_SECRET_POST,
+                    OAuth20ClientAuthenticationMethods.CLIENT_SECRET_JWT)
+                .anyMatch(method -> Strings.CI.equals(method.getType(), tokenEndpointAuthenticationMethod));
+    }
+
+    /**
      * Gets client registration response.
      *
      * @param registeredService    the registered service
@@ -74,10 +93,9 @@ public class OidcClientRegistrationUtils {
                 val decoded = configurationContext.getRegisteredServiceCipherExecutor().decode(secret.getValue());
                 return new OAuthRegisteredServiceClientSecret(Objects.requireNonNull(decoded), secret.getExpiration());
             })
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("No client secret is defined for service " + registeredService.getName()));
+            .findFirst();
 
-        clientResponse.setClientSecret(decodedSecret.getValue());
+        decodedSecret.ifPresent(secret -> clientResponse.setClientSecret(secret.getValue()));
         clientResponse.setSubjectType(registeredService.getSubjectType());
         clientResponse.setTokenEndpointAuthMethod(registeredService.getTokenEndpointAuthenticationMethod());
         clientResponse.setDpopBoundAccessTokens(registeredService.isDpopBoundAccessTokens() ? Boolean.TRUE : null);
@@ -95,15 +113,15 @@ public class OidcClientRegistrationUtils {
                 .filter(StringUtils::isNotBlank)
                 .collect(Collectors.toList())
         );
-        clientResponse.setGrantTypes(
-            Arrays.stream(OAuth20GrantTypes.values())
-                .map(type -> type.getType().toLowerCase(Locale.ENGLISH))
-                .collect(Collectors.toList()));
-
-        clientResponse.setResponseTypes(
-            Arrays.stream(OAuth20ResponseTypes.values())
-                .map(type -> type.getType().toLowerCase(Locale.ENGLISH))
-                .collect(Collectors.toList()));
+        clientResponse.setGrantTypes(registeredService.getSupportedGrantTypes().isEmpty()
+            ? Arrays.stream(OAuth20GrantTypes.values()).map(type -> type.getType().toLowerCase(Locale.ENGLISH)).collect(Collectors.toList())
+            : registeredService.getSupportedGrantTypes().stream().sorted().collect(Collectors.toList()));
+        clientResponse.setResponseTypes(registeredService.getSupportedResponseTypes().isEmpty()
+            ? Arrays.stream(OAuth20ResponseTypes.values()).map(type -> type.getType().toLowerCase(Locale.ENGLISH)).collect(Collectors.toList())
+            : registeredService.getSupportedResponseTypes().stream().sorted().collect(Collectors.toList()));
+        if (!registeredService.getScopes().isEmpty()) {
+            clientResponse.setScope(String.join(" ", new TreeSet<>(registeredService.getScopes())));
+        }
 
         val validator = configurationContext.getUrlValidator();
         val keystore = OidcJsonWebKeyStoreUtils.resolveJsonWebKeySet(registeredService);
@@ -127,9 +145,8 @@ public class OidcClientRegistrationUtils {
             val clientConfigUri = getClientConfigurationUri(registeredService, serverPrefix);
             clientResponse.setRegistrationClientUri(clientConfigUri);
         });
-        if (!decodedSecret.isWithoutExpiration()) {
-            clientResponse.setClientSecretExpiresAt(decodedSecret.toEffectiveExpiration().toEpochSecond());
-        }
+        decodedSecret.ifPresent(secret -> clientResponse.setClientSecretExpiresAt(
+            secret.isWithoutExpiration() ? 0L : secret.toEffectiveExpiration().toEpochSecond()));
         val dynamicRegistrationPropName = RegisteredServiceProperty.RegisteredServiceProperties.OIDC_DYNAMIC_CLIENT_REGISTRATION.getPropertyName();
         if (registeredService.getProperties().containsKey(dynamicRegistrationPropName)) {
             val dt = registeredService.getProperties()

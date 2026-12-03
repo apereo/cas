@@ -149,7 +149,7 @@ class DashboardControllerTests {
         assertTrue(model.containsKey("actuatorEndpoints"));
         assertTrue(model.containsKey("actuatorEndpointAccess"));
         assertTrue(model.containsKey("serviceTemplates"));
-        val serviceProperties = ((List<?>) model.get("serviceProperties")).stream().map(entry -> (Map<?, ?>) entry).toList();
+        val serviceProperties = ((Collection<?>) model.get("serviceProperties")).stream().map(entry -> (Map<?, ?>) entry).toList();
         assertTrue(serviceProperties.stream().anyMatch(property ->
             RegisteredServiceProperty.RegisteredServiceProperties.TOKEN_AS_SERVICE_TICKET.getPropertyName().equals(property.get("name"))
                 && !String.valueOf(property.get("description")).isBlank()));
@@ -331,7 +331,7 @@ class DashboardControllerTests {
         try {
             val sections = (Map<String, Object>) overview.summarize(Set.of("health"), true, Set.of("health")).get("sections");
             val health = (Map<String, Object>) sections.get("health");
-            val components = ((List<Map<String, Object>>) health.get("components")).stream()
+            val components = ((Collection<Map<String, Object>>) health.get("components")).stream()
                 .collect(Collectors.toMap(component -> (String) component.get("name"), component -> component.get("status")));
             assertEquals(Map.of("pooledLdapConnectionFactory", "DOWN", "memory", "UP", "warning", "WARN"), components);
             assertEquals("WARN", health.get("status"));

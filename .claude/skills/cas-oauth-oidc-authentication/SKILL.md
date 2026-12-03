@@ -29,6 +29,10 @@ Protocol behavior (token errors, resource indicators, discovery, DPoP, client ID
   An `AuthenticationException` (usually `BadCredentialsException`) or an empty result moves to the next method; an
   `OAuth20ClientAuthenticationResponseException` answers the request itself (client attestation challenge, DPoP nonce).
   The CAS methods are ordered from `CasOAuth20Configuration.CLIENT_AUTHENTICATION_ORDER` in pac4j's old client order.
+- `OAuth20ClientIdClientSecretAuthenticator` requires the registered method to be blank or equal to `client_secret_post`
+  (form) or `client_secret_basic`. The PKCE and refresh token authenticators also accept a client registered with `none`
+  when the request carries no secret (`isPublicClientRequest`; an unreadable `Authorization` header is not a missing
+  secret); without that, client ID metadata document and DCR public clients got `401` at the token endpoint.
 - Responses: the security headers on every request (no `X-XSS-Protection`, which browsers ignore), and on failure `401` through `sendError` with
   `WWW-Authenticate: Basic realm="authentication required"`, whatever the method tried (RFC 9110 requires a challenge on
   every `401`). `OAuth20HandlerInterceptorAdapterTests` pins these.

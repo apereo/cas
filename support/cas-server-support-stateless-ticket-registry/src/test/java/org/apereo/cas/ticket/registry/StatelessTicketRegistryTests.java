@@ -206,7 +206,7 @@ class StatelessTicketRegistryTests extends BaseTicketRegistryTests {
             assertEquals(ticket.getCreationTime().toEpochSecond(), foundTicket.getCreationTime().toEpochSecond());
             assertEquals(ticket.getExpirationPolicy().toMaximumExpirationTime(ticket).toEpochSecond(),
                 foundTicket.getExpirationPolicy().toMaximumExpirationTime(foundTicket).toEpochSecond());
-            assertEquals(ticket.getClass(), foundTicket.getClass());
+            assertSame(ticket.getClass(), foundTicket.getClass());
             if (foundTicket instanceof final AuthenticationAwareTicket authenticationAware && authenticationAware.getAuthentication() != null) {
                 val expandedAuthentication = authenticationAware.getAuthentication();
                 assertEquals(authentication.getPrincipal().getId(), expandedAuthentication.getPrincipal().getId());

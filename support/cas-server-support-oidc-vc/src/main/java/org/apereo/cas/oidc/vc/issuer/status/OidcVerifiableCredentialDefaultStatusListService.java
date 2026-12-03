@@ -7,6 +7,7 @@ import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.vc.issuer.OidcVerifiableCredentialSigningUtils;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.ticket.ExpirationPolicy;
+import org.apereo.cas.ticket.PropertiesAwareTicket;
 import org.apereo.cas.ticket.Ticket;
 import org.apereo.cas.ticket.TransientSessionTicket;
 import org.apereo.cas.ticket.TransientSessionTicketFactory;
@@ -139,7 +140,7 @@ public class OidcVerifiableCredentialDefaultStatusListService implements OidcVer
     @Override
     public List<StatusEntry> getEntries(final String principal) {
         try (val tickets = configurationContext.getTicketRegistry().getTickets(ticket -> isEntryOf(ticket, null)
-            && principal.equals(((TransientSessionTicket) ticket).getProperty(PROPERTY_PRINCIPAL, String.class)))) {
+            && principal.equals(((PropertiesAwareTicket) ticket).getProperty(PROPERTY_PRINCIPAL, String.class)))) {
             return tickets.map(ticket -> toEntry((TransientSessionTicket) ticket)).toList();
         }
     }
@@ -148,7 +149,7 @@ public class OidcVerifiableCredentialDefaultStatusListService implements OidcVer
     public List<String> getStatusListUris() {
         try (val tickets = configurationContext.getTicketRegistry().getTickets(ticket -> isEntryOf(ticket, null))) {
             return tickets
-                .map(ticket -> Objects.requireNonNull(((TransientSessionTicket) ticket).getProperty(PROPERTY_STATUS_LIST, String.class)))
+                .map(ticket -> Objects.requireNonNull(((PropertiesAwareTicket) ticket).getProperty(PROPERTY_STATUS_LIST, String.class)))
                 .distinct()
                 .sorted(Comparator.comparingLong(Long::parseLong))
                 .map(this::toStatusListUri)

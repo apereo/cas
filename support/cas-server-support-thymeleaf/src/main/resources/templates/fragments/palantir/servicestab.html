@@ -9,6 +9,50 @@
 <span th:fragment="main">
     <div class="attribute-tab w-100 mdc-data-table table-responsive noborder" id="attribute-tab-0">
 
+        <!--/*
+            One application on its own page, drawn by palantir-services-detail.js; the list below hides while it shows.
+        */-->
+        <section class="palantir-application-detail" id="applicationDetail" aria-labelledby="applicationDetailName" hidden>
+            <nav class="palantir-application-detail__crumbs" aria-label="Breadcrumb">
+                <button type="button" class="palantir-link-button" id="applicationDetailBack">Applications</button>
+                <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+                <span id="applicationDetailCrumb" aria-current="page"></span>
+            </nav>
+            <header class="palantir-application-detail__header">
+                <span class="palantir-protocol-badge" id="applicationDetailBadge"></span>
+                <div class="palantir-application-detail__title">
+                    <div class="palantir-application-detail__name-row">
+                        <h2 id="applicationDetailName" tabindex="-1"></h2>
+                        <span class="palantir-application-detail__state" id="applicationDetailState"></span>
+                    </div>
+                    <p id="applicationDetailSummary"></p>
+                </div>
+                <div class="palantir-application-detail__actions" id="applicationDetailActions" role="group"
+                     aria-label="Application actions"></div>
+            </header>
+            <div class="palantir-application-detail__cards">
+                <section class="palantir-application-detail__card" aria-labelledby="applicationDetailDefinitionTitle">
+                    <h3 id="applicationDetailDefinitionTitle">Definition</h3>
+                    <dl class="palantir-application-detail__facts" id="applicationDetailDefinition"></dl>
+                </section>
+                <section class="palantir-application-detail__card" aria-labelledby="applicationDetailAccessTitle">
+                    <h3 id="applicationDetailAccessTitle">Access</h3>
+                    <ul class="palantir-application-detail__access" id="applicationDetailAccess"></ul>
+                </section>
+                <section class="palantir-application-detail__card" id="applicationDetailActivity" aria-labelledby="applicationDetailActivityTitle">
+                    <h3 id="applicationDetailActivityTitle">Activity</h3>
+                    <div class="palantir-application-detail__tile" id="applicationDetailSignIns" hidden>
+                        <strong></strong><span>Sign-Ins, Last 2 Hours</span>
+                    </div>
+                    <div id="applicationDetailChanges" hidden>
+                        <h4>Recent Changes</h4>
+                        <ol class="palantir-application-detail__changes" id="applicationDetailChangeList"></ol>
+                        <button type="button" class="palantir-link-button" id="applicationDetailAllVersions">View All Versions</button>
+                    </div>
+                </section>
+            </div>
+        </section>
+
         <section class="palantir-applications-toolbar" aria-label="Applications toolbar">
             <p class="palantir-applications-summary" id="applicationsSummary" aria-live="polite"></p>
             <div class="palantir-applications-actions">

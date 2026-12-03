@@ -162,7 +162,7 @@ class CloudWatchAppenderSpecTests {
         pluginManager.collectPlugins();
         val plugin = pluginManager.getPluginType("cloudwatchappender");
         assertNotNull(plugin);
-        assertEquals(CloudWatchAppender.class, plugin.getPluginClass());
+        assertSame(CloudWatchAppender.class, plugin.getPluginClass());
     }
 
     @ParameterizedTest(name = "case {index}")

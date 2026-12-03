@@ -110,6 +110,8 @@ description: "Review and extend the CAS MCP server (support/cas-server-support-m
 - Prompts live in `CasMcpPrompts` (`@McpPrompt`, `@McpArg`, `McpSchema.GetPromptResult`, `@PreAuthorize` MCP_ADMIN, not
   audited); the prompt capability is on in the webapp and in `BaseCasMcpTests`.
 - MCP unit tests carry `@Tag("MCP")` (`./testcas.sh --category mcp`, or `testMCP`); the runtime hints test stays `Native`.
+  `testcas.sh` starts the SCIM Docker server (port 9666) for the category; the SCIM group source test runs against it
+  (`@EnabledIfListeningOnPort(port = 9666)`, skipped without it), seeding its own user and group.
 - Claude's shells have no JDK 25 or Maven Central; `build/mcp-run.sh` compiles, runs checkstyle, the `MCP` tests
   and the MCP puppeteer scenarios on the Mac.
 - OAuth resource checks use `OAuth20RequestParameterResolver.resolveAllowedResources(service)`, which adds the CAS-wide

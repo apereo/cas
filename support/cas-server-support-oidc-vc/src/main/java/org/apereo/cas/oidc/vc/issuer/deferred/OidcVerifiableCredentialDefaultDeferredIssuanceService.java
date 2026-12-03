@@ -10,6 +10,7 @@ import org.apereo.cas.oidc.OidcConfigurationContext;
 import org.apereo.cas.oidc.vc.issuer.proof.OidcVerifiableCredentialProofValidator.VerifiableCredentialProofResult;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.ticket.ExpirationPolicy;
+import org.apereo.cas.ticket.PropertiesAwareTicket;
 import org.apereo.cas.ticket.Ticket;
 import org.apereo.cas.ticket.TransientSessionTicket;
 import org.apereo.cas.ticket.TransientSessionTicketFactory;
@@ -120,7 +121,7 @@ public class OidcVerifiableCredentialDefaultDeferredIssuanceService implements O
     @Override
     public List<DeferredTransaction> getTransactions(final @Nullable String principal) {
         try (val tickets = configurationContext.getTicketRegistry().getTickets(ticket -> isTransaction(ticket)
-            && (principal == null || principal.equals(((TransientSessionTicket) ticket).getProperty(PROPERTY_PRINCIPAL, String.class))))) {
+            && (principal == null || principal.equals(((PropertiesAwareTicket) ticket).getProperty(PROPERTY_PRINCIPAL, String.class))))) {
             return tickets.map(ticket -> toTransaction((TransientSessionTicket) ticket)).toList();
         }
     }
