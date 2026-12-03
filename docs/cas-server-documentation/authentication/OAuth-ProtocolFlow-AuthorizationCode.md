@@ -40,3 +40,6 @@ If the method is `S256`, then the CAS should take the provided `code_verifier` a
 
 If the verifier matches the expected value, then the CAS can continue on as normal, issuing an access token and responding appropriately.
 
+A public client defines no client secret, and either names no token endpoint authentication method or names `none`;
+it sends its `client_id` and `code_verifier` without a secret, and uses its refresh tokens the same way.
+

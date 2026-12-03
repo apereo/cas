@@ -150,9 +150,10 @@ async function verifyCommandPalette(page) {
     await page.keyboard.press("Enter");
     await page.waitForFunction((id) => {
         const selected = $("#applicationsTable").DataTable().rows(".selected").data().toArray();
-        return currentActiveTab === 0 && selected.length === 1 && String(selected[0].serviceId) === id;
+        return currentActiveTab === 0 && selected.length === 1 && String(selected[0].serviceId) === id
+            && $("#applicationDetail").is(":visible") && location.hash === `#applications/${id}`;
     }, {timeout: 10000}, chosen);
-    await cas.logg(`Command palette marked the application ${application} with id ${chosen}, and only that one`);
+    await cas.logg(`Command palette opened the application ${application} with id ${chosen} on its page, and marked only that one`);
 
     const nested = await page.evaluate(() => PalantirCommandPalette.sectionEntries(PalantirCommandPalette.navigationItems())
         .map((entry) => entry.label)

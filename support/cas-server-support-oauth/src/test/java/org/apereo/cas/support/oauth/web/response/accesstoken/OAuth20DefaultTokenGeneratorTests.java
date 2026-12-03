@@ -258,6 +258,26 @@ class OAuth20DefaultTokenGeneratorTests {
         }
 
         @Test
+        void verifyStatelessSubjectRecordsNothing() throws Throwable {
+            val registeredService = getRegisteredService(UUID.randomUUID().toString(), "secret",
+                Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE));
+            servicesManager.save(registeredService);
+            val subjectToken = getAccessToken(registeredService.getServiceId(), registeredService.getClientId());
+            when(subjectToken.isStateless()).thenReturn(true);
+            val mockRequest = new MockHttpServletRequest(HttpMethod.GET.name(), CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL);
+            mockRequest.setParameter(OAuth20Constants.REQUESTED_TOKEN_TYPE, OAuth20TokenExchangeTypes.ACCESS_TOKEN.getType());
+            val tokenRequestContext = buildAccessTokenRequestContext(registeredService, subjectToken.getAuthentication(),
+                    OAuth20GrantTypes.TOKEN_EXCHANGE, RegisteredServiceTestUtils.getService(SERVICE_URL),
+                    new MockTicketGrantingTicket("casuser"), mockRequest)
+                .withSubjectTokenType(OAuth20TokenExchangeTypes.ACCESS_TOKEN)
+                .withSubjectToken(subjectToken)
+                .withGenerateRefreshToken(false);
+            val exchanged = oauthTokenGenerator.generate(tokenRequestContext).getAccessToken().orElseThrow();
+            assertNotNull(ticketRegistry.getTicket(exchanged.getId()));
+            assertNull(ticketRegistry.getTicket(OAuth20Utils.getExchangedTokensTicketId(subjectToken.getId())));
+        }
+
+        @Test
         void verifyExchangedRefreshTokenKeepsTheLimitsOfTheExchange() throws Throwable {
             val registeredService = getRegisteredService(UUID.randomUUID().toString(), "secret",
                 Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE, OAuth20GrantTypes.REFRESH_TOKEN));

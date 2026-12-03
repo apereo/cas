@@ -5,6 +5,7 @@ import org.apereo.cas.oidc.OidcConfigurationContext;
 import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.util.OidcRequestSupport;
 import org.apereo.cas.support.oauth.OAuth20Constants;
+import org.apereo.cas.support.oauth.services.OAuthRegisteredService;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.support.oauth.web.endpoints.OAuth20AuthorizeEndpointController;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +29,8 @@ import jakarta.servlet.http.HttpServletResponse;
 @Slf4j
 @Tag(name = "OpenID Connect")
 public class OidcAuthorizeEndpointController extends OAuth20AuthorizeEndpointController<OidcConfigurationContext> {
+    private static final Set<String> REGISTRATION_SCOPES = Set.of(OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE);
+
     public OidcAuthorizeEndpointController(final OidcConfigurationContext configurationContext) {
         super(configurationContext);
     }
@@ -58,6 +61,29 @@ public class OidcAuthorizeEndpointController extends OAuth20AuthorizeEndpointCon
                 scopes, OidcConstants.StandardScopes.OPENID.getScope());
         }
         return super.handleRequest(request, response);
+    }
+
+    /**
+     * Drop the client registration and client configuration scopes from the requested scopes unless the application is
+     * registered with them. Those scopes let a token register or manage clients, and an application that asks for them
+     * without being registered with them, such as a client registered dynamically, must not obtain such a token.
+     *
+     * @param registeredService the registered service
+     * @param scopes            the requested scopes
+     * @return the scopes to grant
+     */
+    @Override
+    protected Set<String> narrowRequestedScopes(final OAuthRegisteredService registeredService, final Set<String> scopes) {
+        val withheld = scopes.stream()
+            .filter(scope -> REGISTRATION_SCOPES.contains(scope) && !registeredService.getScopes().contains(scope))
+            .collect(Collectors.toSet());
+        if (withheld.isEmpty()) {
+            return scopes;
+        }
+        LOGGER.warn("Application [{}] requested scopes [{}] it is not registered with; they are not granted", registeredService.getClientId(), withheld);
+        val narrowed = new LinkedHashSet<>(scopes);
+        narrowed.removeAll(withheld);
+        return narrowed;
     }
 
     @PostMapping({

@@ -1,8 +1,11 @@
 package org.apereo.cas.ticket.accesstoken;
 
 import module java.base;
+import org.apereo.cas.authentication.Authentication;
+import org.apereo.cas.authentication.DefaultAuthenticationBuilder;
 import org.apereo.cas.authentication.principal.PrincipalFactory;
 import org.apereo.cas.authentication.principal.ServiceFactory;
+import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.util.OAuth20Utils;
@@ -45,6 +48,8 @@ public class OAuth20AccessTokenCompactor implements TicketCompactor<OAuth20Acces
 
     private static final int AUTHENTICATION_INDEX = 11;
 
+    private static final int ACTOR_INDEX = AUTHENTICATION_INDEX + CompactTicketAuthentication.FIELD_COUNT;
+
     private final ObjectProvider<TicketFactory> ticketFactory;
 
     private final ServiceFactory serviceFactory;
@@ -54,7 +59,7 @@ public class OAuth20AccessTokenCompactor implements TicketCompactor<OAuth20Acces
     private final Collection<String> retainedAuthenticationAttributes;
 
     @Getter
-    private long maximumTicketLength = 384;
+    private long maximumTicketLength = MAXIMUM_TICKET_LENGTH;
 
     @Override
     public void compactFields(final List<String> fields, final Ticket ticket) throws Exception {
@@ -69,6 +74,10 @@ public class OAuth20AccessTokenCompactor implements TicketCompactor<OAuth20Acces
         fields.add(CompactTicketCodec.encodeValues(accessToken.getResources()));
         fields.add(CompactTicketCodec.encodeValues(accessToken.getAudience()));
         CompactTicketAuthentication.compact(fields, accessToken.getAuthentication(), retainedAuthenticationAttributes);
+        val actor = OAuth20Utils.toCompactActor(accessToken.getAuthentication());
+        if (StringUtils.isNotBlank(actor)) {
+            fields.add(actor);
+        }
     }
 
     @Override
@@ -78,9 +87,9 @@ public class OAuth20AccessTokenCompactor implements TicketCompactor<OAuth20Acces
 
     @Override
     public Ticket expand(final String compactTicket) throws Throwable {
-        val structure = parse(compactTicket, AUTHENTICATION_INDEX + CompactTicketAuthentication.FIELD_COUNT);
+        val structure = parse(compactTicket, ACTOR_INDEX, 1);
         val service = Objects.requireNonNull(serviceFactory.createService(structure.get(CompactTicketIndexes.SERVICE)));
-        val authentication = CompactTicketAuthentication.expand(principalFactory, structure.ticketElements(), AUTHENTICATION_INDEX);
+        val authentication = expandAuthentication(structure.ticketElements());
         val responseType = OAuth20ResponseTypes.valueOf(structure.get(RESPONSE_TYPE_INDEX));
         val grantType = OAuth20GrantTypes.valueOf(structure.get(GRANT_TYPE_INDEX));
         val factory = (OAuth20AccessTokenFactory) ticketFactory.getObject().get(getTicketType());
@@ -97,5 +106,22 @@ public class OAuth20AccessTokenCompactor implements TicketCompactor<OAuth20Acces
         accessToken.setCreationTime(DateTimeUtils.zonedDateTimeOf(structure.creationTime()));
         accessToken.setExpirationPolicy(new FixedInstantExpirationPolicy(structure.expirationTime()));
         return accessToken;
+    }
+
+    /**
+     * Expand the authentication of the access token, with the actor a token exchange issued it for (RFC 8693, section
+     * 4.1), which the compact form carries in a field of its own after the authentication, and only when there is one.
+     * Without it, a delegated token would expand as a plain token for its subject.
+     *
+     * @param ticketElements the fields of the compact ticket
+     * @return the authentication
+     * @throws Throwable the throwable
+     */
+    protected Authentication expandAuthentication(final List<String> ticketElements) throws Throwable {
+        val authentication = CompactTicketAuthentication.expand(principalFactory, ticketElements, AUTHENTICATION_INDEX);
+        val actor = ticketElements.size() > ACTOR_INDEX ? OAuth20Utils.fromCompactActor(ticketElements.get(ACTOR_INDEX)) : null;
+        return actor == null
+            ? authentication
+            : DefaultAuthenticationBuilder.newInstance(authentication).addAttribute(OAuth20Constants.CLAIM_ACT, actor).build();
     }
 }

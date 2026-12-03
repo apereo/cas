@@ -598,6 +598,13 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   request metrics the server already keeps. *Home* cards can be hidden, brought back or reset to the original layout,
   and the browser remembers the choice; Home asks the server only for what the shown cards need, so a card that is slow
   to fill can be hidden to take its work off the server.
+- {: .new data-area="ui"} Every application in [Palantir](../installation/Admin-Dashboard.html) has a page of its own,
+  where every link to an application lands, from *Home*, the charts, the audit log, the search box and the access
+  check: its protocol and state, its definition, who may use it and how, its sign-ins over the last two hours and its
+  latest changes with who made them, with the actions of its card. Each page of Palantir now fetches its scripts the
+  first time it is opened. Lookups that fill a page, such as a user's sessions or devices, show their progress on the
+  page with a way to cancel instead of blocking the dashboard, and pages that refresh themselves show when they last
+  refreshed, whether a refresh failed or waits while the window is in the background, and can be paused.
 - {: .new data-area="ui"} Audit records name what an action was for in a field of their own, the *target*: the id of
   the application signed in to, when CAS knows it, and the multifactor provider that was triggered. Every audit storage
   keeps it, and the [audit log endpoint](../audits/Audits.html) can count records per target as well as per action and
@@ -661,6 +668,9 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   access tokens, refresh tokens, device codes and pushed authorization requests, the audience of exchanged access
   tokens and the tenant of ticket-granting, service, proxy and proxy-granting tickets; its format version changes: tickets and tokens
   issued before the upgrade can no longer be read, so users sign in again and clients obtain new tokens.
+- {: .changed data-area="tickets"} The [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html) applies one
+  length limit of `512` characters to service and proxy tickets and to OAuth codes and tokens, and logs a warning for longer
+  ones; the limit used to be `256` or `384` characters depending on the ticket type.
 - {: .removed data-area="tickets"} The deprecated Azure CosmosDb ticket registry is removed, along with its settings.
   Deployments that still use it should switch to another [ticket registry](../ticketing/Configuring-Ticketing-Components.html).
 - {: .changed data-area="tickets"} A [logout](../installation/Logout-Single-Signout.html) request now looks up its
@@ -675,6 +685,23 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
 ### OAuth & OpenID Connect
 {: .changed data-area="oidc"}
 
+- {: .fixed data-area="oidc"} Clients registered [dynamically](../authentication/OIDC-Authentication-Dynamic-Registration.html)
+  or from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html) are no
+  longer given the scopes that register or configure clients, which let such a client obtain a token that registers
+  further clients even when registration is protected; clients registered earlier lose them as the service registry
+  loads them, and an application that asks for them when it is authorized is not granted them unless it is registered
+  with them. A client is now given the scopes it asks for in its `scope` metadata, or every scope discovery advertises
+  when it asks for none, and the registration response lists the scopes, grant types and response types it was given
+  rather than all of those CAS supports.
+- {: .fixed data-area="oidc"} Public clients whose token endpoint authentication method is `none`, such as clients
+  registered from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html)
+  or [dynamically](../authentication/OIDC-Authentication-Dynamic-Registration.html), can exchange their authorization code
+  with PKCE alone and use their refresh tokens; such requests used to be refused as if the client had to send a secret.
+  Dynamically registered clients that authenticate with `none`, keys or certificates are no longer given a client secret,
+  and a client that switches to one of those methods loses the secret it had. A token endpoint authentication method
+  that discovery does not advertise is refused, and `client_secret_expires_at` is `0` for a secret that does not expire.
+  Such clients receive refresh tokens only when they register the `refresh_token` grant, right after registering
+  rather than once the service registry reloads, and public clients receive a new refresh token on every refresh.
 - {: .fixed data-area="oidc"} The claims of a [DPoP proof](../authentication/OIDC-Authentication-DPoP.html) no longer become
   attributes of the client that sent it; CAS keeps only the proof and the thumbprint of its key. The client signs its
   proof with a key of its own choosing, so a proof that named another `client_id` could make the token endpoint act
@@ -763,6 +790,10 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   application can require an actor token, `requireActorToken`, so that its exchanges are always delegation and never
   impersonate the subject, and can cap the lifetime of exchanged tokens, `maxTimeToLive`: exchanged access and ID tokens
   and the refresh token of native SSO live no longer than that. Palantir edits both.
+- {: .new data-area="oidc"} [Token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) is supported with
+  the [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html): delegated access tokens carry their actor
+  in the token itself, so they no longer read as plain tokens for the user there. Tokens without an actor keep their
+  format, so tokens issued before the upgrade remain valid.
 - {: .new data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) can issue a
   refresh token to applications that are given refresh tokens, as the issued token itself. It expires no later than the
   subject token, the access tokens refreshed from it keep its audience, actor and lifetime limit, and revoking the subject

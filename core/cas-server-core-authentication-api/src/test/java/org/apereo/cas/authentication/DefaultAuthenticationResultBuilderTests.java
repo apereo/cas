@@ -26,6 +26,9 @@ class DefaultAuthenticationResultBuilderTests {
         val later = CoreAuthenticationTestUtils.getAuthentication(CoreAuthenticationTestUtils.getPrincipal("later"),
             CollectionUtils.wrap("later", "value"));
         val builder = new DefaultAuthenticationResultBuilder(new DefaultPrincipalElectionStrategy()) {
+            @Serial
+            private static final long serialVersionUID = 441702621418454040L;
+
             @Override
             protected void mergeAuthenticationAttributes(final Map<String, List<Object>> authenticationAttributes,
                                                          final AttributeMerger merger, final Authentication authentication) {

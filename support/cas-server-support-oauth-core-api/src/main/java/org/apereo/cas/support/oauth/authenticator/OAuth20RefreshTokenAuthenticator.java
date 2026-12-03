@@ -52,6 +52,14 @@ public class OAuth20RefreshTokenAuthenticator extends OAuth20ClientIdClientSecre
     }
 
     @Override
+    protected boolean isAuthenticationMethodSupported(final HttpServletRequest request, final OAuthRegisteredService registeredService,
+                                                      final OAuth20ClientAuthenticationMethods requiredAuthnMethod) {
+        return super.isAuthenticationMethodSupported(request, registeredService, requiredAuthnMethod)
+            || (isPublicClientRequest(request)
+            && super.isAuthenticationMethodSupported(request, registeredService, OAuth20ClientAuthenticationMethods.NONE));
+    }
+
+    @Override
     protected boolean canAuthenticate(final HttpServletRequest request) {
         val grantType = Optional.ofNullable(request.getParameter(OAuth20Constants.GRANT_TYPE));
         val clientId = Optional.ofNullable(request.getParameter(OAuth20Constants.CLIENT_ID));

@@ -14,7 +14,9 @@ description: "Review and change ticket registries: stateless (compact tickets), 
   count (AT/RT, PT/PGT). The compact string is `CompactTicketCodec`: `1;` then `<length>:<value>` per
   field, lists nested the same way, so values are never escaped. Store enums by `name()`, never by ordinal. Compactors add fields in `compactFields` and read them
   with `parse(value, exactCount)`; bump `CompactTicketCodec.VERSION` when a layout changes, and say in the release notes
-  that tickets issued before the upgrade are unreadable.
+  that tickets issued before the upgrade are unreadable. A field only some tickets need can instead be appended after
+  the others only when present, read with `parse(value, exactCount, optionalCount)`: tickets without it keep the old
+  layout, and tickets issued before the field existed still expand (the OAuth access token's `act` field does this).
 - Module layout: `TicketCompactor`, `CompactTicketCodec`, `CompactTicketAuthentication` and the core compactors live in
   `org.apereo.cas.ticket.registry.compact`, with `StatelessTicketRegistry` and `ShortenedServiceMatchingStrategy`, in
   `support/cas-server-support-stateless-ticket-registry-api`; the `stateless-ticket-registry` module keeps the
@@ -24,7 +26,10 @@ description: "Review and change ticket registries: stateless (compact tickets), 
   stateless module fails to start). Native hints for compactors: `CasStatelessTicketRegistryRuntimeHints` in the API module.
 - Authentication in ST, PT, PGT and OAuth tickets is `CompactTicketAuthentication`: principal id, authentication date,
   handlers, credential types, remember-me and the retained authentication attributes (`clientName`, MFA context,
-  trusted device) as text. Other attributes are not kept (documented caveat).
+  trusted device) as text. Other attributes are not kept (documented caveat). OAuth access tokens add the token
+  exchange actor (`act`, a nested map) as JSON in an optional field after the authentication
+  (`OAuth20Utils.toCompactActor`/`fromCompactActor`); without it a delegated token expands as a plain token for its
+  subject, and the token response, built from the expanded ticket (`resolveToken`), would already have lost it.
 - `expand` creates tickets through the ticket factories, then sets the creation time and a
   `FixedInstantExpirationPolicy`; the registry then sets the id it was looked up by.
 - The TGT compact form is its authentication only, as typed JSON with principal attributes stripped; updates of
@@ -34,7 +39,9 @@ description: "Review and change ticket registries: stateless (compact tickets), 
 - There is no delete: `deleteSingleTicket` is the base no-op, so `deleteTicket(...)` returns 0 and nothing is ever
   consumed. Code that treats `delete > 0` as the single-use decision fails closed here; code that uses a deterministic
   TST id as a replay marker (`TransientSessionTicketFactory.normalizeTicketId`: DPoP, client assertions, Heimdall)
-  never finds it and fails open. Callers must use the ticket `addTicket` returns: the stored id is re-encoded.
+  never finds it and fails open. Callers must use the ticket `addTicket` returns: the stored id is re-encoded. Index
+  records under a deterministic id (token exchange `EXCHANGED_TOKENS`, code replay) are skipped for stateless tokens:
+  reading one back logs a decryption warning and finds nothing.
 - `TransientSessionTicketCompactor` stringifies properties, so only flat string properties survive, and a one-element list
   comes back as a plain string (read list properties with `CollectionUtils.toCollection`); object-valued TSTs
   (VP transactions and results) do not. It keeps the whole service as typed JSON (class, original URL, source, format,
@@ -51,6 +58,10 @@ description: "Review and change ticket registries: stateless (compact tickets), 
   restores it, since a TGT's tenant may come from the service rather than that attribute. Format version 2 is still
   unreleased (8.1.0-RC4), so these fields were added without bumping it. `BaseTicketRegistryTests.verifyTicketsKeepTheirTenant`
   checks that every registry keeps the tenant of TGTs and STs.
+- `getMaximumTicketLength` only drives a warning in `TicketCompactor.validate`. Compactors of tickets that travel in URLs
+  or headers (ST, PT, OAuth code, AT, RT, device code, device user code) all use `TicketCompactor.MAXIMUM_TICKET_LENGTH`
+  (512, maintainer choice); give new ones the same constant. PAR (2048) and CIBA (1024) carry whole requests; TGT and TST
+  have no limit (they travel in cookies, bounded by the 4096-byte cookie limit).
 - `CompactTicketCodecTests`, `StatelessTicketRegistryTests.verifyServiceTicketFieldsCannotBeInjectedThroughService`,
   `verifyServiceTicketForDistinguishedNamePrincipal` and `verifyExpandedTicketsCarryTheirStatelessIds` guard the format.
 - The stateless TGT is carried by the TGC exactly as with any other registry: `SendTicketGrantingTicketAction` sets the

@@ -37,7 +37,7 @@ class UmaFindPolicyForResourceSetEndpointControllerTests extends BaseUmaEndpoint
             results.getLeft(), results.getMiddle());
         model = getMappedResponseBody(result);
         assertNotNull(model);
-        val policy = (Map) ((Collection) model.get("entity")).iterator().next();
+        val policy = (Map) ((Iterable) model.get("entity")).iterator().next();
         val policyId = parseIdentifier(policy.get("id"));
 
         result = performUmaRequest(HttpMethod.GET,

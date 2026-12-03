@@ -4,11 +4,11 @@
 
 The `health` endpoint may also be configured to show details via the following conditions:
 
-| URL               | Description                                                                                                              |
-|-------------------|--------------------------------------------------------------------------------------------------------------------------|
-| `never`           | Never display details of health monitors.                                                                                |
-| `always`          | Always display details of health monitors.                                                                               |
-| `when-authorized` | Details are only shown to authorized users. The authorized roles are set through the endpoint settings.          |
+| URL               | Description                                                                                             |
+|-------------------|---------------------------------------------------------------------------------------------------------|
+| `never`           | Never display details of health monitors.                                                               |
+| `always`          | Always display details of health monitors.                                                              |
+| `when-authorized` | Details are only shown to authorized users. The authorized roles are set through the endpoint settings. |
 
 The results and details of the `health` endpoints are produced by a number of
 health indicator components that may monitor different systems, such as LDAP connection

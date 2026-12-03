@@ -4,6 +4,7 @@ import module java.base;
 import org.apereo.cas.OAuth20TestUtils;
 import org.apereo.cas.mock.MockTicketGrantingTicket;
 import org.apereo.cas.services.RegisteredServiceTestUtils;
+import org.apereo.cas.support.oauth.OAuth20ClientAuthenticationMethods;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
@@ -53,6 +54,48 @@ class OAuth20ProofKeyCodeExchangeAuthenticatorTests extends BaseOAuth20Authentic
         serviceWithoutSecret.setServiceId("https://" + UUID.randomUUID() + ".example.org");
         serviceWithoutSecret.setClientId(UUID.randomUUID().toString());
         servicesManager.save(service, serviceWithoutSecret);
+    }
+
+    @Test
+    void verifyPublicClientWithAuthenticationMethodNone() throws Throwable {
+        val publicClient = new OAuthRegisteredService();
+        publicClient.setId(RandomUtils.nextLong());
+        publicClient.setName("PKCE-" + UUID.randomUUID());
+        publicClient.setServiceId("https://" + UUID.randomUUID() + ".example.org");
+        publicClient.setClientId(UUID.randomUUID().toString());
+        publicClient.setTokenEndpointAuthenticationMethod(OAuth20ClientAuthenticationMethods.NONE.getType());
+        servicesManager.save(publicClient);
+
+        val hash = EncodingUtils.encodeUrlSafeBase64(DigestUtils.rawDigestSha256("ABCD123"));
+        val ticket = new OAuth20DefaultCode("CODE-%s".formatted(RandomUtils.randomAlphabetic(12)),
+            RegisteredServiceTestUtils.getService(), RegisteredServiceTestUtils.getAuthentication(),
+            new HardTimeoutExpirationPolicy(10),
+            new MockTicketGrantingTicket("casuser"),
+            new ArrayList<>(), hash, "s256", publicClient.getClientId(), new HashMap<>(),
+            OAuth20ResponseTypes.CODE, OAuth20GrantTypes.AUTHORIZATION_CODE);
+        ticketRegistry.addTicket(ticket);
+
+        val request = new MockHttpServletRequest();
+        request.setAttribute(OAuth20Constants.REQUEST_ATTRIBUTE_CLIENT_AUTHENTICATION_REQUEST, Boolean.TRUE);
+        request.addParameter(OAuth20Constants.CLIENT_ID, publicClient.getClientId());
+        request.addParameter(OAuth20Constants.CODE_VERIFIER, "ABCD123");
+        request.addParameter(OAuth20Constants.CODE, ticket.getId());
+        val form = OAuth20ClientAuthenticationToken.CredentialSource.FORM;
+        val profile = authenticator.authenticate(OAuth20TestUtils.newClientAuthenticationToken(request, form, publicClient.getClientId(), "ABCD123"));
+        assertEquals(publicClient.getClientId(), profile.orElseThrow().getId());
+
+        request.addParameter(OAuth20Constants.CLIENT_SECRET, "secret");
+        assertTrue(authenticator.authenticate(OAuth20TestUtils.newClientAuthenticationToken(request, form, publicClient.getClientId(), "ABCD123")).isEmpty());
+
+        val confidential = new MockHttpServletRequest();
+        confidential.setAttribute(OAuth20Constants.REQUEST_ATTRIBUTE_CLIENT_AUTHENTICATION_REQUEST, Boolean.TRUE);
+        confidential.addParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        confidential.addParameter(OAuth20Constants.CODE_VERIFIER, "ABCD123");
+        confidential.addParameter(OAuth20Constants.CODE, ticket.getId());
+        service.setTokenEndpointAuthenticationMethod(OAuth20ClientAuthenticationMethods.CLIENT_SECRET_POST.getType());
+        servicesManager.save(service);
+        assertThrows(BadCredentialsException.class,
+            () -> authenticator.authenticate(OAuth20TestUtils.newClientAuthenticationToken(confidential, form, service.getClientId(), "ABCD123")));
     }
 
     @Test

@@ -60,6 +60,7 @@ class StatelessTicketManagementTests extends AbstractCentralAuthenticationServic
         assertTrue(ticketGrantingTicket.isStateless());
         val serviceTicket = getCentralAuthenticationService().grantServiceTicket(ticketGrantingTicket.getId(), service, ctx);
         assertTrue(serviceTicket.isStateless());
+        assertTrue(serviceTicket.getId().length() < TicketCompactor.MAXIMUM_TICKET_LENGTH);
 
         val validatedAssertion = getCentralAuthenticationService().validateServiceTicket(serviceTicket.getId(), service);
         assertNotNull(validatedAssertion);
@@ -88,6 +89,9 @@ class StatelessTicketManagementTests extends AbstractCentralAuthenticationServic
         val compactors = applicationContext.getBeansOfType(TicketCompactor.class).values();
         for (val compactor : compactors) {
             if (compactor.getTicketType().isAssignableFrom(ticket.getClass())) {
+                if (compactor.getMaximumTicketLength() > 0) {
+                    assertEquals(TicketCompactor.MAXIMUM_TICKET_LENGTH, compactor.getMaximumTicketLength());
+                }
                 val compacted = compactor.compact(ticket);
                 assertNotNull(compacted);
                 val expanded = compactor.expand(compacted);

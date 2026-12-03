@@ -1064,6 +1064,12 @@ class PalantirPollStatus {
 
 const PALANTIR_LARGE_IDS = new Set();
 
+const PALANTIR_TEXT_IDS = new Set();
+
+const PALANTIR_NUMBER_ID_HOLDERS = new WeakSet();
+
+const PALANTIR_NUMBER_ID_MARK = "\uE000";
+
 /**
  * Keep a numeric id too large for an exact JavaScript number as the text of its digits, and remember that it is a
  * number, so {@link palantirStringifyJson} writes it back as one. Text that only looks like such a number, such as a
@@ -1078,32 +1084,62 @@ function palantirLargeId(digits) {
 }
 
 /**
+ * Whether a value is the text of an integer too large for an exact JavaScript number.
+ *
+ * @param value the value
+ * @returns {boolean} true for such digits
+ */
+function palantirIsLargeDigits(value) {
+    return typeof value === "string" && /^-?(?:0|[1-9]\d*)$/.test(value) && !Number.isSafeInteger(Number(value));
+}
+
+/**
  * Read JSON keeping every id exactly as CAS wrote it. CAS ids, such as those of applications, are 64-bit numbers, and
  * JavaScript numbers are exact only up to 2^53, so two neighbouring large ids would read as the same number and an
  * action on one could reach the other. An id too large to be exact is read as the text of its digits instead; ids that
- * fit stay numbers.
+ * fit stay numbers. The object that held such a number is remembered, and so are the digits of ids that were text, so
+ * a text id is never written back as a number because another object held the same digits as one.
  *
  * @param text the JSON text
  * @returns {*} the value it holds
  */
 function palantirParseJson(text) {
-    return JSON.parse(String(text).replace(/("id"\s*:\s*)(-?(?:0|[1-9]\d*))(?=\s*[,}\]])/g,
-        (match, key, digits) => Number.isSafeInteger(Number(digits)) ? match : `${key}"${palantirLargeId(digits)}"`));
+    const marked = String(text).replace(/("id"\s*:\s*)(-?(?:0|[1-9]\d*))(?=\s*[,}\]])/g,
+        (match, key, digits) => Number.isSafeInteger(Number(digits)) ? match : `${key}"\\uE000${palantirLargeId(digits)}"`);
+    return JSON.parse(marked, function (key, value) {
+        if (key === "id" && typeof value === "string") {
+            if (value.startsWith(PALANTIR_NUMBER_ID_MARK)) {
+                PALANTIR_NUMBER_ID_HOLDERS.add(this);
+                return value.slice(PALANTIR_NUMBER_ID_MARK.length);
+            }
+            if (palantirIsLargeDigits(value)) {
+                PALANTIR_TEXT_IDS.add(value);
+            }
+        }
+        return value;
+    });
 }
 
 /**
  * Write JSON the way CAS reads it: an id kept as the text of its digits by {@link palantirParseJson}, because it is too
- * large for an exact JavaScript number, is written as the number it is. Only ids that were numbers, read so or entered
- * as one ({@link palantirLargeId}), are written back as numbers; an id that was text, such as an entry of a map holding
- * digits, stays text.
+ * large for an exact JavaScript number, is written as the number it is. An id is written as a number when the object
+ * holding it was read with it as one, or, for a copy of such an object or an id entered as a number
+ * ({@link palantirLargeId}), when its digits were only ever a number; an id that was text, such as an entry of a map
+ * holding digits, stays text.
  *
  * @param value the value
  * @param indent the indentation, as JSON.stringify takes it
  * @returns {string} the JSON text
  */
 function palantirStringifyJson(value, indent) {
-    return JSON.stringify(value, null, indent).replace(/("id"\s*:\s*)"(-?(?:0|[1-9]\d*))"/g,
-        (match, key, digits) => PALANTIR_LARGE_IDS.has(digits) && !Number.isSafeInteger(Number(digits)) ? `${key}${digits}` : match);
+    const text = JSON.stringify(value, function (key, entry) {
+        if (key === "id" && palantirIsLargeDigits(entry) && (PALANTIR_NUMBER_ID_HOLDERS.has(this)
+            || PALANTIR_LARGE_IDS.has(entry) && !PALANTIR_TEXT_IDS.has(entry))) {
+            return `${PALANTIR_NUMBER_ID_MARK}${entry}`;
+        }
+        return entry;
+    }, indent);
+    return text === undefined ? text : text.replace(/"\uE000(-?(?:0|[1-9]\d*))"/g, "$1");
 }
 
 if (typeof $ !== "undefined" && $.ajaxSetup) {

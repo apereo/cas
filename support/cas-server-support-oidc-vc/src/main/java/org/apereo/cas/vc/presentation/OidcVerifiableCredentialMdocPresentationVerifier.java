@@ -154,7 +154,7 @@ public class OidcVerifiableCredentialMdocPresentationVerifier {
         require(certificateChain != null && !certificateChain.isEmpty(), "Issuer signature carries no certificate chain");
         require(new COSEVerifier(resolveIssuerKey(certificateChain.getFirst())).verify(issuerAuth), "Issuer signature is invalid");
         require(issuerAuth.getPayload() instanceof CBORByteArray, "Issuer signature carries no mobile security object");
-        return asMap(decodeEmbedded(decode(((CBORByteArray) issuerAuth.getPayload()).getValue())), "MobileSecurityObject");
+        return asMap(decodeEmbedded(decode(((CBORValue<byte[]>) issuerAuth.getPayload()).getValue())), "MobileSecurityObject");
     }
 
     protected PublicKey resolveIssuerKey(final X509Certificate certificate) throws Throwable {
@@ -293,7 +293,7 @@ public class OidcVerifiableCredentialMdocPresentationVerifier {
     }
 
     private static CBORItem decodeEmbedded(final CBORItem item) throws IOException {
-        return decode(((CBORByteArray) requireEncodedDataItem(item).getTagContent()).getValue());
+        return decode(((CBORValue<byte[]>) requireEncodedDataItem(item).getTagContent()).getValue());
     }
 
     private static CBORItem find(final CBORPairList map, final String key) {
@@ -309,7 +309,7 @@ public class OidcVerifiableCredentialMdocPresentationVerifier {
 
     private static String keyOf(final CBORPair pair) {
         require(pair.getKey() instanceof CBORString, "CBOR map key is not text");
-        return ((CBORString) pair.getKey()).getValue();
+        return ((CBORValue<String>) pair.getKey()).getValue();
     }
 
     private static CBORPairList asMap(final CBORItem item, final String name) {

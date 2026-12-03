@@ -32,7 +32,7 @@ public class OAuth20DeviceUserCodeCompactor implements TicketCompactor<OAuth20De
     private final ServiceFactory serviceFactory;
 
     @Getter
-    private long maximumTicketLength = 256;
+    private long maximumTicketLength = MAXIMUM_TICKET_LENGTH;
 
     @Override
     public void compactFields(final List<String> fields, final Ticket ticket) throws Exception {

@@ -51,6 +51,10 @@ class OAuth20CodeCompactorTests extends AbstractOAuth20Tests {
         token.setAuthorizationDetails(authorizationDetails);
         token.setResources(List.of("https://api.example.org/", "https://other.example.org/"));
         assertSame(OAuth20Code.class, oauth20CodeTicketCompactor.getTicketType());
+        val limitedCompactors = applicationContext.getBeansOfType(TicketCompactor.class).values()
+            .stream().filter(compactor -> compactor.getMaximumTicketLength() > 0).toList();
+        assertTrue(limitedCompactors.size() >= 5);
+        limitedCompactors.forEach(compactor -> assertEquals(TicketCompactor.MAXIMUM_TICKET_LENGTH, compactor.getMaximumTicketLength()));
         val compacted = oauth20CodeTicketCompactor.compact(token);
         assertNotNull(compacted);
         val result = (OAuth20Code) oauth20CodeTicketCompactor.expand(compacted);

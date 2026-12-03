@@ -1331,15 +1331,22 @@ html[data-palantir-pointer-focus] :focus-visible:not(input, textarea, select, [c
 }
 
 .palantir-application-card-actions {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     margin-top: auto;
     padding-top: 14px;
     border-top: 1px solid var(--palantir-divider);
 }
 
+.palantir-application-card-actions .palantir-button {
+    min-width: 0;
+    white-space: nowrap;
+}
+
 .palantir-application-card-actions .palantir-button.is-primary {
-    flex: 1;
+    order: -1;
+    grid-column: 1 / -1;
 }
 
 .palantir-surrogate-accounts {
@@ -10237,4 +10244,214 @@ html.palantir-page .palantir-access__suggestions .palantir-access__suggestions-h
     .palantir-poll-status__icon.mdi-spin {
         animation: none;
     }
+}
+
+/* One application on its own page: the list of applications hides while it shows. */
+#attribute-tab-0.is-showing-detail > :not(.palantir-application-detail) {
+    display: none !important;
+}
+
+.palantir-application-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.palantir-application-detail[hidden] {
+    display: none;
+}
+
+.palantir-application-detail__crumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--palantir-text-muted);
+    font-size: 13px;
+}
+
+.palantir-link-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--palantir-brand);
+    font: inherit;
+    cursor: pointer;
+}
+
+.palantir-link-button:hover {
+    text-decoration: underline;
+}
+
+.palantir-link-button:focus-visible {
+    outline: 2px solid var(--palantir-focus);
+    outline-offset: 2px;
+}
+
+.palantir-application-detail__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    padding: 18px 22px;
+    border: 1px solid var(--palantir-border);
+    border-radius: 18px;
+    background: var(--palantir-surface);
+    box-shadow: var(--palantir-shadow-soft);
+}
+
+.palantir-application-detail__title {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.palantir-application-detail__name-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+}
+
+.palantir-application-detail__name-row h2 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.palantir-application-detail__name-row h2:focus {
+    outline: none;
+}
+
+.palantir-application-detail__state {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.palantir-application-detail__state .palantir-status-tag {
+    margin-left: 0;
+}
+
+.palantir-status-tag.is-enabled {
+    border: 1px solid var(--palantir-success-line);
+    background: var(--palantir-success-bg);
+    color: var(--palantir-success);
+}
+
+.palantir-application-detail__title p {
+    margin: 4px 0 0;
+    color: var(--palantir-text-muted);
+    font-size: 13px;
+}
+
+.palantir-application-detail__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.palantir-application-detail__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 18px;
+    align-items: start;
+}
+
+.palantir-application-detail__card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: 18px 22px;
+    border: 1px solid var(--palantir-border);
+    border-radius: 18px;
+    background: var(--palantir-surface);
+    box-shadow: var(--palantir-shadow-soft);
+}
+
+.palantir-application-detail__card[hidden] {
+    display: none;
+}
+
+.palantir-application-detail__card h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.palantir-application-detail__card h4 {
+    margin: 4px 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.palantir-application-detail__facts {
+    display: grid;
+    grid-template-columns: minmax(110px, auto) minmax(0, 1fr);
+    gap: 10px 12px;
+    margin: 0;
+    font-size: 13px;
+}
+
+.palantir-application-detail__facts dt {
+    color: var(--palantir-text-muted);
+    font-weight: 400;
+}
+
+.palantir-application-detail__facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.palantir-application-detail__access,
+.palantir-application-detail__changes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+}
+
+.palantir-application-detail__access {
+    padding-left: 18px;
+    list-style: disc;
+}
+
+.palantir-application-detail__changes strong {
+    font-weight: 600;
+}
+
+.palantir-application-detail__changes .is-muted,
+.palantir-application-detail__when {
+    color: var(--palantir-text-muted);
+}
+
+.palantir-application-detail__when {
+    display: block;
+    font-size: 12px;
+}
+
+.palantir-application-detail__tile {
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--palantir-surface-2);
+}
+
+.palantir-application-detail__tile[hidden] {
+    display: none;
+}
+
+.palantir-application-detail__tile strong {
+    font-size: 24px;
+    font-weight: 600;
+}
+
+.palantir-application-detail__tile span {
+    color: var(--palantir-text-muted);
+    font-size: 12px;
 }

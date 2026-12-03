@@ -174,7 +174,8 @@ public class OidcClientConfigurationEndpointController extends BaseOidcControlle
                 })
                 .collect(Collectors.toList());
             val dynamicRegistrationPropName = RegisteredServiceProperty.RegisteredServiceProperties.OIDC_DYNAMIC_CLIENT_REGISTRATION.getPropertyName();
-            if (secrets.isEmpty() && service.getProperties().containsKey(dynamicRegistrationPropName)) {
+            if (secrets.isEmpty() && service.getProperties().containsKey(dynamicRegistrationPropName)
+                && OidcClientRegistrationUtils.usesClientSecret(service.getTokenEndpointAuthenticationMethod())) {
                 val clientSecretGenerator = getConfigurationContext().getClientSecretGenerator().getNewString();
                 secrets.add(new OAuthRegisteredServiceClientSecret(clientSecretGenerator, expirationDate.toEpochSecond()));
             }

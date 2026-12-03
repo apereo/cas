@@ -14,6 +14,7 @@ import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
+import org.apereo.cas.ticket.Ticket;
 import org.apereo.cas.ticket.TicketCatalog;
 import org.apereo.cas.ticket.idtoken.IdTokenGenerationContext;
 import org.apereo.cas.ticket.registry.StatelessTicketRegistry;
@@ -503,7 +504,7 @@ class OidcCibaControllerTests extends AbstractOidcTests {
         val result = controller.initializeBackchannelVerificationRequest(registeredService.getClientId(), cibaRequest.getEncodedId());
         val modelAndView = assertInstanceOf(ModelAndView.class, result);
         assertEquals(OidcConstants.CIBA_VERIFICATION_VIEW, modelAndView.getViewName());
-        assertEquals(cibaRequest.getId(), ((OidcCibaRequest) modelAndView.getModel().get("cibaRequest")).getId());
+        assertEquals(cibaRequest.getId(), ((Ticket) modelAndView.getModel().get("cibaRequest")).getId());
     }
 
     @Test

@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -161,6 +163,32 @@ class OidcDynamicClientRegistrationEndpointControllerTests {
         /**
          * ID tokens are always signed, so a client asking for {@code none} as its ID token signing algorithm is not registered.
          */
+        @ParameterizedTest
+        @ValueSource(strings = {
+            "\"token_endpoint_auth_method\": \"client_secret_unknown\"",
+            "\"scope\": \"client_registration_scope client_configuration_scope\""
+        })
+        void verifyUnsupportedMetadataIsRefused(final String metadata) throws Throwable {
+            val registrationReq = """
+                {
+                   "redirect_uris": ["https://client.example.org/callback"],
+                   %s
+                }
+                """.formatted(metadata);
+            val accessToken = getAccessToken(UUID.randomUUID().toString(), Set.of(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            ticketRegistry.addTicket(accessToken);
+            mockMvc
+                .perform(post("/cas/oidc/" + OidcConstants.REGISTRATION_URL)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .with(withHttpRequestProcessor())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                    .content(registrationReq)
+                )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_client_metadata"));
+        }
+
         @Test
         void verifyUnsignedIdTokensAreNotRegistered() throws Throwable {
             val registrationReq = """
@@ -221,6 +249,8 @@ class OidcDynamicClientRegistrationEndpointControllerTests {
                     .content(registrationReq)
                 )
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.client_secret").exists())
+                .andExpect(jsonPath("$.client_secret_expires_at").exists())
                 .andExpect(jsonPath("$.dpop_bound_access_tokens").value(true))
                 .andExpect(jsonPath("$.tls_client_certificate_bound_access_tokens").value(true))
                 .andExpect(jsonPath("$.redirect_uris[0]").value("https://client.example.org/callback5"))
@@ -235,6 +265,53 @@ class OidcDynamicClientRegistrationEndpointControllerTests {
             assertFalse(registeredClient.matches("https://clientxexample.org/callback5"));
             assertFalse(registeredClient.matches("https://client.example.org/callback5/other"));
             assertTrue(PairwiseOidcRegisteredServiceUsernameAttributeProvider.hasSalt(registeredClient));
+            assertFalse(registeredClient.isGenerateRefreshToken());
+            assertFalse(registeredClient.isRenewRefreshToken());
+            assertFalse(registeredClient.getScopes().contains(OidcConstants.StandardScopes.OFFLINE_ACCESS.getScope()));
+            assertTrue(registeredClient.getScopes().contains(OidcConstants.StandardScopes.OPENID.getScope()));
+            assertFalse(registeredClient.getScopes().contains(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            assertFalse(registeredClient.getScopes().contains(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+            servicesManager.load();
+            assertFalse(OAuth20Utils.getRegisteredOAuthServiceByClientId(servicesManager, registeredClientId).isGenerateRefreshToken());
+        }
+
+        @Test
+        void verifyPublicClientRegistersWithoutSecret() throws Throwable {
+            val accessToken = getAccessToken(UUID.randomUUID().toString(), Set.of(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            ticketRegistry.addTicket(accessToken);
+            val registrationReq = """
+                    {
+                        "application_type": "native",
+                        "client_name": "Public Client",
+                        "redirect_uris": ["http://127.0.0.1:33418/callback"],
+                        "grant_types": ["authorization_code", "refresh_token"],
+                        "response_types": ["code"],
+                        "scope": "openid profile offline_access client_registration_scope",
+                        "token_endpoint_auth_method": "none"
+                    }
+                """;
+            val result = mockMvc
+                .perform(post("/cas/oidc/" + OidcConstants.REGISTRATION_URL)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .with(withHttpRequestProcessor())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                    .content(registrationReq))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token_endpoint_auth_method").value("none"))
+                .andExpect(jsonPath("$.client_secret").doesNotExist())
+                .andExpect(jsonPath("$.client_secret_expires_at").doesNotExist())
+                .andExpect(jsonPath("$.scope").value("offline_access openid profile"))
+                .andExpect(jsonPath("$.grant_types.length()").value(2))
+                .andExpect(jsonPath("$.response_types[0]").value("code"))
+                .andReturn();
+            val registeredClientId = JsonPath.read(result.getResponse().getContentAsString(), "$.client_id").toString();
+            val registeredClient = OAuth20Utils.getRegisteredOAuthServiceByClientId(servicesManager, registeredClientId);
+            assertTrue(registeredClient.getClientSecrets().isEmpty());
+            assertTrue(OAuth20Utils.isPublicClient(registeredClient));
+            assertTrue(registeredClient.isGenerateRefreshToken());
+            assertTrue(registeredClient.isRenewRefreshToken());
+            assertEquals(Set.of("openid", "profile", "offline_access"), registeredClient.getScopes());
         }
 
         @Test

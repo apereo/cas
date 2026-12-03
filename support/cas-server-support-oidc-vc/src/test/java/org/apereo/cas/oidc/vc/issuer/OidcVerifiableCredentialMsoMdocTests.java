@@ -4,11 +4,11 @@ import module java.base;
 import org.apereo.cas.configuration.model.support.oidc.OidcVerifiableCredentialConfigurationProperties.CredentialConfigurationFormats;
 import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.vc.issuer.metadata.OidcCredentialIssuerMetadata;
-import com.authlete.cbor.CBORByteArray;
 import com.authlete.cbor.CBORDecoder;
 import com.authlete.cbor.CBORItemList;
 import com.authlete.cbor.CBORPairList;
 import com.authlete.cbor.CBORTaggedItem;
+import com.authlete.cbor.CBORValue;
 import com.authlete.cose.COSEKey;
 import com.authlete.cose.COSESign1;
 import com.authlete.cose.COSEVerifier;
@@ -67,9 +67,9 @@ class OidcVerifiableCredentialMsoMdocTests extends OidcVerifiableCredentialEndpo
         assertEquals(List.of(issuerKey.getParsedX509CertChain().getFirst()), chain);
         assertTrue(new COSEVerifier(chain.getFirst().getPublicKey()).verify(issuerAuth));
 
-        val msoBytes = (CBORTaggedItem) new CBORDecoder(((CBORByteArray) issuerAuth.getPayload()).getValue()).next();
+        val msoBytes = (CBORTaggedItem) new CBORDecoder(((CBORValue<byte[]>) issuerAuth.getPayload()).getValue()).next();
         assertEquals(24, msoBytes.getTagNumber().intValue());
-        val mso = (Map<?, ?>) new CBORDecoder(((CBORByteArray) msoBytes.getTagContent()).getValue()).next().parse();
+        val mso = (Map<?, ?>) new CBORDecoder(((CBORValue<byte[]>) msoBytes.getTagContent()).getValue()).next().parse();
         assertEquals(DOCTYPE, mso.get("docType"));
         assertEquals("SHA-256", mso.get("digestAlgorithm"));
 
@@ -89,7 +89,7 @@ class OidcVerifiableCredentialMsoMdocTests extends OidcVerifiableCredentialEndpo
             for (val itemBytes : ((CBORItemList) nameSpaces.findByKey(namespace).getValue()).getItems()) {
                 val tagged = (CBORTaggedItem) itemBytes;
                 assertEquals(24, tagged.getTagNumber().intValue());
-                val item = (Map<?, ?>) new CBORDecoder(((CBORByteArray) tagged.getTagContent()).getValue()).next().parse();
+                val item = (Map<?, ?>) new CBORDecoder(((CBORValue<byte[]>) tagged.getTagContent()).getValue()).next().parse();
                 assertTrue(((byte[]) item.get("random")).length >= 16);
                 val digest = ((Map<?, ?>) digests.get(namespace)).entrySet()
                     .stream()
