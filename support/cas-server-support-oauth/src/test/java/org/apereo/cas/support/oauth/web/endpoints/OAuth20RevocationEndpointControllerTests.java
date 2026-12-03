@@ -4,6 +4,8 @@ import module java.base;
 import org.apereo.cas.AbstractOAuth20Tests;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.PlainJWT;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Tag;
@@ -105,6 +107,14 @@ class OAuth20RevocationEndpointControllerTests extends AbstractOAuth20Tests {
         val accessToken = addAccessToken(principal, service);
         val jwt = OAuth20JwtAccessTokenEncoder.toEncodableCipher(configurationContext, service, accessToken).encode(accessToken.getId());
         assertNotEquals(accessToken.getId(), jwt);
+
+        val unsigned = new PlainJWT(new JWTClaimsSet.Builder().jwtID(accessToken.getId()).build()).serialize();
+        mockMvc.perform(post(REVOCATION_ENDPOINT)
+                .param(OAuth20Constants.CLIENT_ID, service.getClientId())
+                .param(OAuth20Constants.CLIENT_SECRET, CLIENT_SECRET)
+                .param(OAuth20Constants.TOKEN, unsigned))
+            .andExpect(status().isNotFound());
+        assertNotNull(ticketRegistry.getTicket(accessToken.getId()));
 
         mockMvc.perform(post(REVOCATION_ENDPOINT)
                 .param(OAuth20Constants.CLIENT_ID, service.getClientId())

@@ -9,6 +9,8 @@ import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.refreshtoken.OAuth20RefreshToken;
 import org.apereo.cas.util.function.FunctionUtils;
 import org.apereo.cas.util.spring.beans.BeanSupplier;
+import com.nimbusds.jwt.JWTParser;
+import com.nimbusds.jwt.PlainJWT;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
@@ -95,11 +97,14 @@ public class OAuth20RevocationEndpointController<T extends OAuth20ConfigurationC
                                                       final String clientId,
                                                       final HttpServletResponse response) throws Exception {
         val registryToken = FunctionUtils.doAndHandle(() -> {
+            if (isUnsignedJwt(token)) {
+                return null;
+            }
             val state = getConfigurationContext().getTicketRegistry().getTicket(extractAccessTokenFrom(token), OAuth20Token.class);
             return state == null || state.isExpired() ? null : state;
         });
         if (registryToken == null) {
-            LOGGER.error("Provided token [{}] has not been found in the ticket registry", token);
+            LOGGER.debug("Provided token has not been found in the ticket registry for the service [{}]", clientId);
             val mv = new ModelAndView(new JacksonJsonView());
             mv.setStatus(HttpStatus.NOT_FOUND);
             return mv;
@@ -107,7 +112,7 @@ public class OAuth20RevocationEndpointController<T extends OAuth20ConfigurationC
         
         if (isRefreshToken(registryToken) || isAccessToken(registryToken)) {
             if (!Strings.CI.equals(clientId, registryToken.getClientId())) {
-                LOGGER.warn("Provided token [{}] has not been issued for the service [{}]", token, clientId);
+                LOGGER.warn("Provided token has not been issued for the service [{}]", clientId);
                 return OAuth20Utils.writeError(response, OAuth20Constants.INVALID_REQUEST);
             }
             if (isRefreshToken(registryToken)) {
@@ -119,9 +124,24 @@ public class OAuth20RevocationEndpointController<T extends OAuth20ConfigurationC
             mv.setStatus(HttpStatus.OK);
             return mv;
         }
-        LOGGER.error("Provided token [{}] is either not a refresh token or an access token", token);
+        LOGGER.error("Provided token is either not a refresh token or an access token");
         return OAuth20Utils.writeError(response, OAuth20Constants.INVALID_REQUEST);
 
+    }
+
+    /**
+     * Whether the submitted token is an unsigned (alg none) JWT. Such a token carries no proof
+     * that CAS issued it, so it is never decoded to a ticket id and revoking with it has no effect.
+     *
+     * @param token the submitted token
+     * @return true if the token parses as an unsigned JWT
+     */
+    private static boolean isUnsignedJwt(final String token) {
+        try {
+            return JWTParser.parse(token) instanceof PlainJWT;
+        } catch (final ParseException _) {
+            return false;
+        }
     }
 
     private boolean verifyRevocationRequest(final WebContext context) throws Throwable {
