@@ -2,6 +2,7 @@ package org.apereo.cas.support.oauth.web.endpoints;
 
 import org.apereo.cas.AbstractOAuth20Tests;
 import org.apereo.cas.support.oauth.OAuth20Constants;
+import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
 
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
@@ -130,6 +131,28 @@ class OAuth20RevocationEndpointControllerTests extends AbstractOAuth20Tests {
         val mv = oAuth20RevocationController.handleRequest(mockRequest, mockResponse);
         assertEquals(HttpStatus.BAD_REQUEST.value(), mockResponse.getStatus());
         assertEquals(OAuth20Constants.INVALID_REQUEST, mv.getModel().get("error"));
+    }
+
+    @Test
+    void verifyGivenJwtAccessToken() throws Throwable {
+        val principal = createPrincipal();
+        val service = getRegisteredService(REDIRECT_URI, CLIENT_SECRET, new HashSet<>());
+        service.setJwtAccessToken(true);
+        servicesManager.save(service);
+
+        val accessToken = addAccessToken(principal, service);
+        val jwt = OAuth20JwtAccessTokenEncoder.toEncodableCipher(configurationContext, service, accessToken).encode(accessToken.getId());
+        assertNotEquals(accessToken.getId(), jwt);
+
+        val mockRequest = new MockHttpServletRequest(HttpMethod.POST.name(), CONTEXT + OAuth20Constants.REVOCATION_URL);
+        val mockResponse = new MockHttpServletResponse();
+        mockRequest.setParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        mockRequest.setParameter(OAuth20Constants.CLIENT_SECRET, CLIENT_SECRET);
+        mockRequest.setParameter(OAuth20Constants.TOKEN, jwt);
+        requiresAuthenticationInterceptor.preHandle(mockRequest, mockResponse, null);
+        oAuth20RevocationController.handleRequest(mockRequest, mockResponse);
+        assertEquals(HttpStatus.OK.value(), mockResponse.getStatus());
+        assertNull(ticketRegistry.getTicket(accessToken.getId()));
     }
 
     @Test
