@@ -524,7 +524,7 @@ public class OidcVerifiableCredentialPresentationResponseEndpointController exte
             val presentations = presentationResults.get(entry.getKey());
             require(presentations instanceof final List<?> values && values.size() == 1,
                 "Credential query must produce exactly one presentation");
-            val presentation = ((List<?>) presentations).getFirst();
+            val presentation = ((SequencedCollection<?>) presentations).getFirst();
             require(presentation instanceof final String value && !value.isBlank(),
                 "Credential presentation is invalid");
             disclosedClaims.put(entry.getKey(), isMdocQuery(entry.getValue())
@@ -721,7 +721,7 @@ public class OidcVerifiableCredentialPresentationResponseEndpointController exte
                 require(root && "sha-256".equals(entry.getValue()), "SD-JWT hash algorithm is invalid");
             } else if ("_sd".equals(key)) {
                 require(entry.getValue() instanceof List<?>, "SD-JWT disclosure digest list is invalid");
-                for (val value : (List<?>) entry.getValue()) {
+                for (val value : (Iterable<?>) entry.getValue()) {
                     require(value instanceof String, "SD-JWT disclosure digest is invalid");
                     val digest = (String) value;
                     require(encounteredDigests.add(digest), "SD-JWT disclosure digest is duplicated");

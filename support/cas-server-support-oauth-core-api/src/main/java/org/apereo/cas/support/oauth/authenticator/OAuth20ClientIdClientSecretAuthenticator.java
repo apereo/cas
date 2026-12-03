@@ -32,6 +32,7 @@ import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
@@ -123,6 +124,23 @@ public class OAuth20ClientIdClientSecretAuthenticator implements OAuth20ClientCr
     protected boolean isAuthenticationMethodSupported(final HttpServletRequest request, final OAuthRegisteredService registeredService,
                                                       final OAuth20ClientAuthenticationMethods requiredAuthnMethod) {
         return OAuth20Utils.isTokenAuthenticationMethodSupportedFor(request, registeredService, requiredAuthnMethod);
+    }
+
+    /**
+     * Whether the request comes from a public client: it carries no client secret, as a client whose token endpoint
+     * authentication method is {@code none} sends none. An {@code Authorization} header that cannot be read is not
+     * taken for a missing secret.
+     *
+     * @param request the request
+     * @return true if the request carries no client secret
+     */
+    protected boolean isPublicClientRequest(final HttpServletRequest request) {
+        try {
+            return StringUtils.isBlank(requestParameterResolver.resolveClientIdAndClientSecret(request).getRight());
+        } catch (final AuthenticationException e) {
+            LOGGER.debug("Unable to read the client secret of the request: [{}]", e.getMessage());
+            return false;
+        }
     }
 
     protected Principal buildAuthenticatedPrincipal(final Principal resolvedPrincipal, final OAuthRegisteredService registeredService,

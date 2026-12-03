@@ -33,7 +33,7 @@ public class ProxyTicketCompactor implements TicketCompactor<ProxyTicket> {
     private final Collection<String> retainedAuthenticationAttributes;
 
     @Getter
-    private long maximumTicketLength = 256;
+    private long maximumTicketLength = MAXIMUM_TICKET_LENGTH;
 
     @Override
     public void compactFields(final List<String> fields, final Ticket ticket) throws Exception {

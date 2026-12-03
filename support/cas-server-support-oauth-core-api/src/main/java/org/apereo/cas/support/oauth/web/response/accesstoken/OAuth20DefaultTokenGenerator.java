@@ -281,7 +281,7 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
      * subject token, so that they are found without searching the registry, in a record that lasts as long as the
      * latest of them, which is no longer than the subject token. The record names no service, so it is never counted
      * among the tickets of an application, as the maximum number of active access tokens counts them. A subject that is
-     * not an access or refresh token kept by CAS, as the ID token of native SSO, records nothing.
+     * not an access or refresh token kept by CAS, as the ID token of native SSO, or a stateless one, records nothing.
      */
     private void recordTokensExchangedFromSubject(final AccessTokenRequestContext tokenRequestContext,
                                                   final OAuth20Token subjectToken,
@@ -289,8 +289,8 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
                                                   @Nullable final Ticket refreshToken)
             throws Throwable {
         val subjectTokenType = tokenRequestContext.getSubjectTokenType();
-        if (subjectTokenType == OAuth20TokenExchangeTypes.ACCESS_TOKEN || subjectTokenType == OAuth20TokenExchangeTypes.JWT
-            || subjectTokenType == OAuth20TokenExchangeTypes.REFRESH_TOKEN) {
+        if (!subjectToken.isStateless() && (subjectTokenType == OAuth20TokenExchangeTypes.ACCESS_TOKEN
+            || subjectTokenType == OAuth20TokenExchangeTypes.JWT || subjectTokenType == OAuth20TokenExchangeTypes.REFRESH_TOKEN)) {
             recordExchangedTokens(subjectToken.getId(), Stream.of(accessToken, refreshToken).filter(Objects::nonNull).toList());
         }
     }
@@ -337,10 +337,11 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
     }
 
     /*
-     * Record tokens under the token they were exchanged from, in a record that lasts as long as the latest of them.
+     * Record tokens under the token they were exchanged from, in a record that lasts as long as the latest of them. A
+     * stateless ticket registry keeps no tickets, so it cannot keep the record either: stateless tokens record nothing.
      */
     private void recordExchangedTokens(final String sourceTokenId, final List<? extends Ticket> tokens) throws Throwable {
-        if (tokens.isEmpty()) {
+        if (tokens.isEmpty() || tokens.stream().anyMatch(Ticket::isStateless)) {
             return;
         }
         val recordId = OAuth20Utils.getExchangedTokensTicketId(sourceTokenId);

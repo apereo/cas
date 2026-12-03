@@ -70,6 +70,9 @@ public class OidcClientRegistrationRequest implements Serializable {
     @JsonProperty("grant_types")
     private List<String> grantTypes = new ArrayList<>();
 
+    @JsonProperty("scope")
+    private String scope;
+
     @JsonProperty("response_types")
     private List<String> responseTypes = new ArrayList<>();
 

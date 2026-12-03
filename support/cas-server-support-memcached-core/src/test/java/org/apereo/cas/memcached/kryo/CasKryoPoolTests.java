@@ -50,7 +50,7 @@ class CasKryoPoolTests {
                 val output = new Output(4096, -1);
                 kryo.writeClassAndObject(output, value);
                 val result = kryo.readClassAndObject(new Input(output.toBytes()));
-                assertEquals(value.getClass(), result.getClass());
+                assertSame(value.getClass(), result.getClass());
                 assertEquals(value, result);
             }
             val output = new Output(4096, -1);

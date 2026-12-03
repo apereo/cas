@@ -9,6 +9,7 @@ import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.profile.DefaultOAuth20UserProfile;
 import org.apereo.cas.support.oauth.profile.OAuth20UserProfile;
 import org.apereo.cas.ticket.TicketGrantingTicket;
+import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.apereo.inspektr.common.web.ClientInfo;
@@ -143,6 +144,55 @@ class OidcAuthorizeEndpointControllerTests {
             assertTrue(fragment.contains(OAuth20Constants.ACCESS_TOKEN));
             assertTrue(fragment.contains(OAuth20Constants.EXPIRES_IN));
             assertTrue(fragment.contains(OAuth20Constants.TOKEN_TYPE));
+        }
+
+        @Test
+        void verifyRegistrationScopesNeedRegistration() throws Throwable {
+            val withheld = authorizeWithScopes(Set.of());
+            assertFalse(withheld.contains(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            assertFalse(withheld.contains(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+            assertTrue(withheld.contains(OidcConstants.StandardScopes.OPENID.getScope()));
+
+            val granted = authorizeWithScopes(Set.of(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            assertTrue(granted.contains(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            assertFalse(granted.contains(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+        }
+
+        private Set<String> authorizeWithScopes(final Set<String> registeredScopes) throws Throwable {
+            val id = UUID.randomUUID().toString();
+            val mockRequest = getHttpRequestForEndpoint(OidcConstants.AUTHORIZE_URL);
+            mockRequest.setMethod(HttpMethod.GET.name());
+            mockRequest.setParameter(OAuth20Constants.CLIENT_ID, id);
+            mockRequest.setParameter(OAuth20Constants.REDIRECT_URI, "https://oauth.example.org/");
+            mockRequest.setParameter(OAuth20Constants.RESPONSE_TYPE, OAuth20ResponseTypes.TOKEN.name().toLowerCase(Locale.ENGLISH));
+            mockRequest.setParameter(OAuth20Constants.SCOPE, String.join(" ", OidcConstants.StandardScopes.OPENID.getScope(),
+                OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+            mockRequest.setContextPath("/cas");
+            val mockResponse = new MockHttpServletResponse();
+
+            oidcConfigurationContext.getCasProperties().getAuthn().getOauth().getSessionReplication().getCookie().setAutoConfigureCookiePath(false);
+            oidcConfigurationContext.getOauthDistributedSessionCookieGenerator().setCookiePath(StringUtils.EMPTY);
+
+            val service = getOidcRegisteredService(id);
+            service.setBypassApprovalPrompt(true);
+            service.getScopes().addAll(registeredScopes);
+            servicesManager.save(service);
+
+            val profile = new DefaultOAuth20UserProfile("casuser", OAuth20UserProfile.BASIC_PROFILE_HANDLER_NAME);
+            val ticket = new MockTicketGrantingTicket("casuser");
+            ticketRegistry.addTicket(ticket);
+            profile.addAttribute(TicketGrantingTicket.class.getName(), ticket.getId());
+            seedAuthorizeRequest(mockRequest, mockResponse, profile, ticket.getId());
+
+            val url = getRedirectUrl(performAuthorizeFlow(mockRequest, mockResponse));
+            assertNotNull(url);
+            val accessToken = Arrays.stream(URI.create(url).getFragment().split("&"))
+                .map(entry -> entry.split("=", 2))
+                .filter(entry -> entry.length == 2 && OAuth20Constants.ACCESS_TOKEN.equals(entry[0]))
+                .map(entry -> URLDecoder.decode(entry[1], StandardCharsets.UTF_8))
+                .findFirst()
+                .orElseThrow();
+            return Objects.requireNonNull(ticketRegistry.getTicket(accessToken, OAuth20AccessToken.class)).getScopes();
         }
 
         private MvcResult performRequest(final MockHttpServletRequest request,

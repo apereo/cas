@@ -2,6 +2,7 @@ package org.apereo.cas.support.oauth.util;
 
 import module java.base;
 import org.apereo.cas.CasProtocolConstants;
+import org.apereo.cas.authentication.Authentication;
 import org.apereo.cas.authentication.principal.Principal;
 import org.apereo.cas.services.RegisteredService;
 import org.apereo.cas.services.ServicesManager;
@@ -1165,6 +1166,34 @@ public class OAuth20Utils {
         return authorizationDetails == null || authorizationDetails.isEmpty()
             ? StringUtils.EMPTY
             : UNTYPED_MAPPER.writeValueAsString(authorizationDetails);
+    }
+
+    /**
+     * The actor a token was issued for by a token exchange (RFC 8693, section 4.1), with the actors nested under it, as
+     * untyped JSON for a compact ticket, or an empty string when the authentication names none.
+     *
+     * @param authentication the authentication of the token
+     * @return the compact value
+     */
+    public static String toCompactActor(@Nullable final Authentication authentication) {
+        return Optional.ofNullable(authentication)
+            .map(value -> value.getAttributes().get(OAuth20Constants.CLAIM_ACT))
+            .flatMap(CollectionUtils::firstElement)
+            .map(UNTYPED_MAPPER::writeValueAsString)
+            .orElse(StringUtils.EMPTY);
+    }
+
+    /**
+     * The actor read back from a compact ticket, as a map of its JSON members with the actors nested under it.
+     *
+     * @param value the compact value
+     * @return the actor, or null when there is none
+     */
+    public static @Nullable Map<String, Object> fromCompactActor(@Nullable final String value) {
+        return StringUtils.isBlank(value)
+            ? null
+            : UNTYPED_MAPPER.readValue(value, new TypeReference<LinkedHashMap<String, Object>>() {
+            });
     }
 
     /**

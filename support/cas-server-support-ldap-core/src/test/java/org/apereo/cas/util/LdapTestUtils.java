@@ -38,7 +38,7 @@ public class LdapTestUtils {
     /**
      * System-wide newline character string.
      */
-    private static final String NEWLINE = System.getProperty("line.separator");
+    private static final String NEWLINE = System.lineSeparator();
 
     /**
      * Reads an LDIF into a collection of LDAP entries. The components performs a simple property

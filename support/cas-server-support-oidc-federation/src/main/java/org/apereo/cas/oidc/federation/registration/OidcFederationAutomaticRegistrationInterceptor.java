@@ -280,7 +280,7 @@ public class OidcFederationAutomaticRegistrationInterceptor implements HandlerIn
             .filter(value -> value instanceof final List<?> statements && !statements.isEmpty()
                 && statements.stream().allMatch(String.class::isInstance))
             .findFirst()
-            .map(value -> ((List<?>) value).stream().map(String.class::cast).toList())
+            .map(value -> ((Collection<?>) value).stream().map(String.class::cast).toList())
             .orElseGet(List::of);
     }
 

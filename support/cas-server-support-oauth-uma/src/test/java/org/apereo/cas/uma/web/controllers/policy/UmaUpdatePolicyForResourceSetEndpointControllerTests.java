@@ -35,7 +35,7 @@ class UmaUpdatePolicyForResourceSetEndpointControllerTests extends BaseUmaEndpoi
         model = getMappedResponseBody(result);
         assertNotNull(model);
         val entity = (Map) model.get("entity");
-        val policyId = parseIdentifier(((Map) ((Collection) entity.get("policies")).iterator().next()).get("id"));
+        val policyId = parseIdentifier(((Map) ((Iterable) entity.get("policies")).iterator().next()).get("id"));
 
         body = createUmaPolicyRegistrationRequest(getCurrentProfile(results.getLeft(), results.getMiddle()),
             CollectionUtils.wrapHashSet("read")).toJson();

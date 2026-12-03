@@ -22,6 +22,12 @@ public interface TicketCompactor<T extends Ticket> {
     Logger LOGGER = LoggerFactory.getLogger(TicketCompactor.class);
 
     /**
+     * Length from which tickets that travel in URLs and headers, such as service tickets
+     * and OAuth codes and tokens, are reported as too long.
+     */
+    long MAXIMUM_TICKET_LENGTH = 512L;
+
+    /**
      * Expand ticket.
      *
      * @param compactTicket the compact ticket
@@ -90,10 +96,24 @@ public interface TicketCompactor<T extends Ticket> {
      * @return the common ticket structure
      */
     default CompactTicket parse(final String compactTicket, final int expectedCount) {
+        return parse(compactTicket, expectedCount, 0);
+    }
+
+    /**
+     * Parse the compact ticket and verify the number of fields, allowing optional fields after the expected ones. A
+     * compactor appends such a field only when the ticket has a value for it, so tickets without one keep the format
+     * they had before the field was introduced, and tickets compacted before then still expand.
+     *
+     * @param compactTicket the compact ticket
+     * @param expectedCount the expected number of fields
+     * @param optionalCount the number of optional fields that may follow them
+     * @return the common ticket structure
+     */
+    default CompactTicket parse(final String compactTicket, final int expectedCount, final int optionalCount) {
         val ticketElements = CompactTicketCodec.decode(compactTicket);
-        if (ticketElements.size() != expectedCount) {
-            throw new IllegalArgumentException("Compact ticket has %s fields instead of %s"
-                .formatted(ticketElements.size(), expectedCount));
+        if (ticketElements.size() < expectedCount || ticketElements.size() > expectedCount + optionalCount) {
+            val expected = optionalCount == 0 ? String.valueOf(expectedCount) : expectedCount + " to " + (expectedCount + optionalCount);
+            throw new IllegalArgumentException("Compact ticket has %s fields instead of %s".formatted(ticketElements.size(), expected));
         }
         val creationTime = Instant.ofEpochSecond(Long.parseLong(ticketElements.get(CompactTicketIndexes.CREATION_TIME.getIndex())));
         val expirationTime = Instant.ofEpochSecond(Long.parseLong(ticketElements.get(CompactTicketIndexes.EXPIRATION_TIME.getIndex())));

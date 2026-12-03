@@ -12,6 +12,7 @@ import org.apereo.cas.config.CasRedisTicketRegistryAutoConfiguration;
 import org.apereo.cas.redis.core.CasRedisTemplate;
 import org.apereo.cas.services.RegisteredServiceTestUtils;
 import org.apereo.cas.test.CasTestExtension;
+import org.apereo.cas.ticket.AuthenticationAwareTicket;
 import org.apereo.cas.ticket.ProxyGrantingTicketImpl;
 import org.apereo.cas.ticket.ServiceTicket;
 import org.apereo.cas.ticket.Ticket;
@@ -340,7 +341,7 @@ class RedisServerTicketRegistryTests {
                 .setPrincipal(authentication.getPrincipal().getId());
             val queryResults = getNewTicketRegistry().query(criteria2);
             assertEquals(5, queryResults.size());
-            assertTrue(queryResults.stream().allMatch(ticket -> ((TicketGrantingTicket) ticket).getAuthentication()
+            assertTrue(queryResults.stream().allMatch(ticket -> ((AuthenticationAwareTicket) ticket).getAuthentication()
                 .getPrincipal().getId().equals(authentication.getPrincipal().getId())));
             val otherResults = getNewTicketRegistry().query(new TicketRegistryQueryCriteria()
                 .setDecode(Boolean.TRUE)

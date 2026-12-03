@@ -88,9 +88,16 @@ and other clients that authenticate each request themselves, such as with basic 
 not asked for a token.
 
 Every page has a link, such as `/palantir/dashboard#system`, and so do applications and users:
-`#applications/42` opens *Applications* with application 42 selected, and `#users/casuser` looks that user up. The
+`#applications/42` opens the page of application 42, and `#users/casuser` looks that user up. The
 link of the page shown is in the address bar, so it can be copied and pasted into a ticket, and the browser's *Back*
 and *Forward* move between the pages shown. An application's menu offers *Copy Link*.
+
+Each application has a page of its own, where every link to an application lands, such as from *Home*, the charts,
+the audit log, the search box or the access check, and which its card's *Details* button opens. It shows the
+application's protocol, whether it is enabled and takes part in single sign-on, its definition, who may use it and
+how, its sign-ins over the last two hours when the audit storage can count them, and its latest changes with who made
+them when the history of application definitions is recorded, with buttons to edit it, check access to it, view its
+history or copy its link. The breadcrumb, the navigation bar or the browser's *Back* return to the list.
 
 The search button in the navigation bar, also opened with `Ctrl+K` (`⌘K` on macOS) or `/`, finds any page or
 section of Palantir, including the sections inside a section such as the key rotation of OpenID Connect, a registered application by its name, identifier or service id, and common actions such as

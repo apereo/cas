@@ -12,6 +12,7 @@ import org.springframework.scheduling.annotation.Async;
  * @author Misagh Moayyed
  * @since 8.1.0
  */
+@FunctionalInterface
 public interface OAuth20ClientSecretExpirationListener extends CasEventListener {
     /**
      * Default bean name.

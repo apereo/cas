@@ -28,24 +28,52 @@ the relevant registered service definition.
 
 ```json
 {
-  "@class" : "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
+  "@class": "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
   "clientId": "clientid",
   "clientSecret": "clientSecret",
-  "serviceId" : "^(https|imaps)://<redirect-uri>.*",
-  "name" : "OAuthService",
-  "id" : 100,
-  "supportedGrantTypes": [ "java.util.HashSet", [ "urn:ietf:params:oauth:grant-type:token-exchange" ] ],
+  "serviceId": "^(https|imaps)://<redirect-uri>.*",
+  "name": "OAuthService",
+  "id": 100,
+  "supportedGrantTypes": [
+    "java.util.HashSet",
+    [
+      "urn:ietf:params:oauth:grant-type:token-exchange"
+    ]
+  ],
   "tokenExchangePolicy": {
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
-    "allowedResources": [ "java.util.HashSet", [ "..." ] ],
-    "allowedAudience": [ "java.util.HashSet", [ "..." ] ],
-    "allowedSubjectClientIds": [ "java.util.HashSet", [ "..." ] ],
-    "allowedActorClientIds": [ "java.util.HashSet", [ "..." ] ],
+    "allowedResources": [
+      "java.util.HashSet",
+      [
+        "..."
+      ]
+    ],
+    "allowedAudience": [
+      "java.util.HashSet",
+      [
+        "..."
+      ]
+    ],
+    "allowedSubjectClientIds": [
+      "java.util.HashSet",
+      [
+        "..."
+      ]
+    ],
+    "allowedActorClientIds": [
+      "java.util.HashSet",
+      [
+        "..."
+      ]
+    ],
     "maxTimeToLive": "PT5M",
-    "allowedTokenTypes": [ "java.util.HashSet", [
-      "urn:ietf:params:oauth:token-type:access_token",
-      "urn:ietf:params:oauth:token-type:jwt"
-    ] ]
+    "allowedTokenTypes": [
+      "java.util.HashSet",
+      [
+        "urn:ietf:params:oauth:token-type:access_token",
+        "urn:ietf:params:oauth:token-type:jwt"
+      ]
+    ]
   }
 }
 ```
@@ -53,7 +81,8 @@ the relevant registered service definition.
 Furthermore, as it's shown the above example, one may define a dedicated token exchange policy that would control
 the allowed resources, audience and token types for the token exchange operation. All fields defined for the
 token exchange policy can accept regular expression patterns, which must match the whole value: the allowed audience,
-token types and actor token types, and the values of the required actor token attributes, ignoring case; the resources and
+token types and actor token types, and the values of the required actor token attributes, ignoring case; the resources
+and
 client ids, case-sensitively. Every requested audience must match one of the allowed audiences.
 
 The `allowedResources` of the policy follow the same rule as the `allowedResources` of the
@@ -91,23 +120,36 @@ both a `subject_token` and an `actor_token`.
 
 ```json
 {
-  "@class" : "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
+  "@class": "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
   "clientId": "clientid",
   "clientSecret": "clientSecret",
-  "serviceId" : "^(https|imaps)://<redirect-uri>.*",
-  "name" : "OAuthService",
-  "id" : 100,
-  "supportedGrantTypes": [ "java.util.HashSet", [ "urn:ietf:params:oauth:grant-type:token-exchange" ] ],
+  "serviceId": "^(https|imaps)://<redirect-uri>.*",
+  "name": "OAuthService",
+  "id": 100,
+  "supportedGrantTypes": [
+    "java.util.HashSet",
+    [
+      "urn:ietf:params:oauth:grant-type:token-exchange"
+    ]
+  ],
   "tokenExchangePolicy": {
     "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
     "requireActorToken": true,
-    "allowedActorTokenTypes": [ "java.util.HashSet", [
-      "urn:ietf:params:oauth:token-type:access_token",
-      "urn:ietf:params:oauth:token-type:jwt"
-    ]],
-    "requiredActorTokenAttributes" : {
-      "@class" : "java.util.HashMap",
-      "memberOf" : [ "java.util.HashSet", [ ".*can-act-as.*" ] ]
+    "allowedActorTokenTypes": [
+      "java.util.HashSet",
+      [
+        "urn:ietf:params:oauth:token-type:access_token",
+        "urn:ietf:params:oauth:token-type:jwt"
+      ]
+    ],
+    "requiredActorTokenAttributes": {
+      "@class": "java.util.HashMap",
+      "memberOf": [
+        "java.util.HashSet",
+        [
+          ".*can-act-as.*"
+        ]
+      ]
     }
   }
 }
@@ -127,14 +169,14 @@ it does not satisfy this; applications that use native SSO leave `requireActorTo
 
 ```json
 {
-    "aud": "...",
-    "iss":"...",
-    "exp": 1234,
-    "scope": "...",
-    "sub": "user",
-    "act": {
-        "sub":"admin"
-    }
+  "aud": "...",
+  "iss": "...",
+  "exp": 1234,
+  "scope": "...",
+  "sub": "user",
+  "act": {
+    "sub": "admin"
+  }
 }
 ```
 
@@ -144,19 +186,19 @@ actor, as RFC 8693 describes. A delegated token therefore never turns into a pla
 
 ```json
 {
-    "sub": "user",
+  "sub": "user",
+  "act": {
+    "sub": "admin",
     "act": {
-        "sub": "admin",
-        "act": {
-            "sub": "service"
-        }
+      "sub": "service"
     }
+  }
 }
 ```
 
-Delegation semantics are typically expressed in a token by including information about both the primary subject of 
-the token as well as the actor to whom that subject has delegated some of its rights. Typically, in the request, 
-the `subject_token` represents the identity of the party on behalf of whom the token is being requested while the 
+Delegation semantics are typically expressed in a token by including information about both the primary subject of
+the token as well as the actor to whom that subject has delegated some of its rights. Typically, in the request,
+the `subject_token` represents the identity of the party on behalf of whom the token is being requested while the
 `actor_token` represents the identity of the party to whom the access rights of the issued token are being delegated.
 
 {% endtab %}
@@ -207,9 +249,17 @@ escapes the detection of reused refresh tokens that renewing them provides; leav
 it, and prefer exchanging the access token it refreshes instead.
 
 ```json
-"tokenExchangePolicy": {
-  "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
-  "allowRefreshTokenSubject": true
+{
+  "@class": "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
+  "clientId": "clientid",
+  "clientSecret": "clientSecret",
+  "serviceId": "^(https|imaps)://<redirect-uri>.*",
+  "name": "OAuthService",
+  "id": 100,
+  "tokenExchangePolicy": {
+    "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+    "allowRefreshTokenSubject": true
+  }
 }
 ```
 
@@ -237,10 +287,16 @@ single sign-on session of the subject token, as any token issued within that ses
 token exchange policy, an ISO-8601 duration such as `PT5M` or a number of seconds, shortens that further: exchanged
 access, ID and refresh tokens, and the refresh token of native SSO, live no longer than that, whatever the expiration
 policies of the application allow. Revoking the subject token revokes the tokens exchanged from it as well, and the
-tokens exchanged from those in turn, whether it is revoked at the [revocation endpoint](OAuth-Authentication.html), along
+tokens exchanged from those in turn, whether it is revoked at the [revocation endpoint](OAuth-Authentication.html),
+along
 with the refresh token it was issued with, or removed from the registry by the token management endpoint. An exchanged
 refresh token takes the access tokens refreshed from it, and the refresh token that replaced it, along. When a refresh
 token that tokens were exchanged from is renewed, revoking the refresh token that replaced it revokes them as well.
+
+With a [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html), exchanged access tokens carry their
+actor
+in the token itself, so delegation works as described here; the limits of that registry apply, such as tokens that
+cannot be revoked, and a token exchange there issues no refresh tokens.
 
 The exchanged token records the token exchange grant type, which is what token introspection and access tokens issued as
 JWTs report as its `grant_type`. It keeps how the user signed in: the time of the authentication, its authentication
@@ -256,10 +312,11 @@ exchange request proves possession of, as tokens of other grants are. A subject 
 exchanged by a request that proves it holds what the token is bound to: a DPoP proof made with the same key, or else
 the request is refused with `invalid_dpop_proof`, or the same client certificate, or else the request is refused with
 `invalid_request`.
-   
+
 ## Errors
 
-Refused token exchange requests receive the following errors, as [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2)
+Refused token exchange requests receive the following errors,
+as [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2)
 describes them:
 
 | Error                  | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -273,12 +330,14 @@ describes them:
 
 ## Delegation vs. Impersonation
 
-When principal `A` impersonates principal `B`, `A` is given all the rights that `B` has within some defined rights context and 
-is indistinguishable from `B` in that context. Thus, when principal `A` impersonates principal `B`, then insofar as any 
-entity receiving such a token is concerned, they are actually dealing with `B`. It is true that some members of the 
-identity system might have awareness that impersonation is going on, but it is not a requirement. For all intents 
-and purposes, when `A` is impersonating B, `A` is `B` within the context of the rights authorized by the token. 
+When principal `A` impersonates principal `B`, `A` is given all the rights that `B` has within some defined rights
+context and
+is indistinguishable from `B` in that context. Thus, when principal `A` impersonates principal `B`, then insofar as any
+entity receiving such a token is concerned, they are actually dealing with `B`. It is true that some members of the
+identity system might have awareness that impersonation is going on, but it is not a requirement. For all intents
+and purposes, when `A` is impersonating B, `A` is `B` within the context of the rights authorized by the token.
 
-With delegation semantics, principal `A` still has its own identity separate from `B`, and it is explicitly understood that while `B` 
-may have delegated some of its rights to `A`, any actions taken are being taken by `A` representing `B`. 
+With delegation semantics, principal `A` still has its own identity separate from `B`, and it is explicitly understood
+that while `B`
+may have delegated some of its rights to `A`, any actions taken are being taken by `A` representing `B`.
 In a sense, `A` is an agent for `B`.

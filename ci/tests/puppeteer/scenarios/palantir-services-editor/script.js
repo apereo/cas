@@ -434,6 +434,10 @@ async function verifyLargeIdsSurviveEditing(page) {
         "{\"id\": 9007199254740995, \"properties\": {\"x\": {\"id\": \"12345678901234567891\"}}}")));
     assert(mapped.includes("\"id\":9007199254740995") && mapped.includes("\"id\":\"12345678901234567891\""),
         `Only ids that were numbers are written back as numbers: ${mapped}`);
+    const shared = await page.evaluate(() => palantirStringifyJson(palantirParseJson(
+        "{\"id\": 9007199254740997, \"policy\": {\"id\": \"9007199254740997\"}}")));
+    assert(shared === "{\"id\":9007199254740997,\"policy\":{\"id\":\"9007199254740997\"}}",
+        `A text id with the digits of a number id stays text: ${shared}`);
     await page.evaluate((definition) => PalantirServiceEditor.openApplicationInWizard(definition), service);
     await cas.sleep(1000);
     if (await page.evaluate(() => $(".swal2-popup:visible").length > 0)) {

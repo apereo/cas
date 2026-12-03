@@ -1,11 +1,11 @@
-/* global $, CAS_FEATURES, CasActuatorEndpoints, openRegisteredServiceWizardDialog, isPopulatingWizard,
+/* global $, CAS_FEATURES, CasActuatorEndpoints, openRegisteredServiceWizardDialog,
    activateDashboardTab, currentActiveTab, Swal, Tabs, Chart, PalantirHome, topApplicationsChart, CasDiscoveryProfile,
    PalantirScripts, ace, Diff, initializeDashboardTab, openNewConfigurationPropertyDialog,
    PalantirLinks, PalantirPages, PalantirPanelFocus, registeredServicesById, navigateToApplication, PalantirCsrf,
    palantirOneAtATime, PalantirPolling, PalantirBusy, palantirSettings, forgetPalantirSettings, createInputField, createRegisteredServiceAttributeReleasePolicy,
    createRegisteredServiceAccessStrategy, createRegisteredServiceExpirationPolicy, populateWizardFromServiceDefinition,
    PalantirWizardSuggestions, calculateCvssScore, normalizeHttpExchange, formatMemoryBytes, PalantirStartupTimeline,
-   PalantirModules, PalantirDashboardConfiguration, initializeThrottlesOperations, showSamlMetadataManager, PalantirMetrics */
+   PalantirModules, PalantirDashboardConfiguration, initializeThrottlesOperations, showSamlMetadataManager, PalantirMetrics, PalantirApplicationAccess, PalantirApplicationDetail, openTopApplication */
 const assert = require("assert");
 const path = require("path");
 const cas = require("../../cas.js");
@@ -107,6 +107,56 @@ async function verifyLinks(page) {
     assert(link.endsWith(`/palantir/dashboard#applications/${id}`), link);
     await cas.logg(`A link to an application opens Applications with it selected: ${link}`);
 
+    await page.waitForFunction(() => $("#applicationDetail").is(":visible") && $("#applicationsCards").is(":hidden"), {timeout: 10000});
+    const detail = await page.evaluate((serviceId) => ({
+        name: $("#applicationDetailName").text(),
+        expected: registeredServicesById.get(serviceId)?.name ?? `Application ${serviceId}`,
+        pattern: $("#applicationDetailDefinition dd code").first().text(),
+        expectedPattern: registeredServicesById.get(serviceId)?.serviceId ?? "",
+        actions: $("#applicationDetailActions [data-application-detail-action]").toArray().map((button) => button.dataset.applicationDetailAction),
+        access: $("#applicationDetailAccess li").length
+    }), id);
+    await cas.log(`Application detail: ${JSON.stringify(detail)}`);
+    assert(detail.name === detail.expected && detail.pattern === detail.expectedPattern);
+    assert(detail.actions.includes("editWizard") && detail.actions.includes("copyLink") && detail.access > 0);
+    await page.click("#applicationDetailBack");
+    await page.waitForFunction(() => $("#applicationDetail").is(":hidden") && location.hash === "#applications", {timeout: 10000});
+    await page.goBack();
+    await page.waitForFunction((serviceId) => location.hash === `#applications/${serviceId}` && $("#applicationDetail").is(":visible"),
+        {timeout: 10000}, id);
+    await page.evaluate(() => PalantirPages.open(Tabs.SYSTEM));
+    await page.waitForFunction(() => currentActiveTab === Tabs.SYSTEM.index, {timeout: 10000});
+    await page.evaluate(() => PalantirPages.open(Tabs.APPLICATIONS));
+    await page.waitForFunction(() => currentActiveTab === Tabs.APPLICATIONS.index && $("#applicationDetail").is(":hidden")
+        && location.hash === "#applications", {timeout: 10000});
+    await cas.logg("An application opens on its own page; the breadcrumb, Back and the rail move between it and the list");
+    const facts = await page.evaluate(() => {
+        const sso = (operator, ...strategies) => PalantirApplicationAccess.singleSignOn({
+            "@class": "org.apereo.cas.services.ChainingRegisteredServiceAccessStrategy", operator,
+            strategies: ["java.util.ArrayList", strategies.map((ssoEnabled) => ({
+                "@class": "org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy", ssoEnabled}))]
+        });
+        return {
+            andDenied: sso("AND", true, false),
+            orAllowed: sso("OR", true, false),
+            mapped: PalantirApplicationDetail.attributeNames({"@class": "java.util.TreeMap", cn: "commonName", mail: ["java.util.ArrayList", ["mail"]]}),
+            changed: PalantirApplicationDetail.changed({name: "a"}, {name: "a", theme: "staff"})
+        };
+    });
+    await cas.log(`Application page facts: ${JSON.stringify(facts)}`);
+    assert(facts.andDenied === false && facts.orAllowed === true);
+    assert(JSON.stringify(facts.mapped) === JSON.stringify(["cn as commonName", "mail"]) && JSON.stringify(facts.changed) === JSON.stringify(["theme"]));
+    const raced = await page.evaluate(async (serviceId) => {
+        const opening = openTopApplication(serviceId);
+        PalantirPages.open(Tabs.SYSTEM);
+        await opening;
+        return {tab: currentActiveTab, hash: location.hash};
+    }, id);
+    assert(raced.tab === 1 && raced.hash === "#system", `Moving on while an application is read keeps the newer page: ${JSON.stringify(raced)}`);
+    await cas.goto(page, `${DASHBOARD_URL}#applications/${id}`);
+    await waitForDashboard(page);
+    await page.waitForFunction(() => $("#applicationDetail").is(":visible"), {timeout: 30000});
+
     const cancelled = await page.evaluate(() => {
         const banners = [];
         const banner = window.displayBanner;
@@ -115,11 +165,11 @@ async function verifyLinks(page) {
             .finally(() => {
                 window.displayBanner = banner;
             })
-            .then(() => ({banners, selected: $("#applicationsTable").DataTable().rows(".selected").count()
+            .then(() => ({banners, detail: $("#applicationDetail").is(":visible"), selected: $("#applicationsTable").DataTable().rows(".selected").count()
                 + $("#applicationsCards .palantir-application-card.is-selected").length}));
     });
     assert(cancelled.banners.length === 0, `Going back to Applications stops the application still on its way: ${JSON.stringify(cancelled)}`);
-    assert(cancelled.selected === 0, `Going back to Applications selects no application: ${JSON.stringify(cancelled)}`);
+    assert(cancelled.selected === 0 && !cancelled.detail, `Going back to Applications shows the list, with no application selected: ${JSON.stringify(cancelled)}`);
     await cas.logg("Following a link to Applications stops an application that was still being looked for");
 
     await cas.goto(page, `${DASHBOARD_URL}#system`);
@@ -569,11 +619,10 @@ async function verifyRegisteredServices(page) {
     const openable = await page.$("#topApplicationsList [data-top-application]:not(.is-gone)");
     if (top.shown && openable !== null) {
         await openable.click();
-        await page.waitForFunction(() => $("#editServiceWizardDialog").dialog("instance") !== undefined
-            && $("#editServiceWizardDialog").dialog("isOpen") && !isPopulatingWizard, {timeout: 30000});
-        await cas.logg(`A top application opens: ${await page.evaluate(() => $("#editServiceWizardDialog").dialog("option", "title"))}`);
-        await page.evaluate(() => $("#cancelServiceWizard").trigger("click"));
-        await page.waitForFunction(() => !$("#editServiceWizardDialog").dialog("isOpen"), {timeout: 15000});
+        await page.waitForFunction(() => $("#applicationDetail").is(":visible") && /^#applications\/\d+$/.test(location.hash), {timeout: 30000});
+        await cas.logg(`A top application opens on its own page: ${await page.evaluate(() => $("#applicationDetailName").text())}`);
+        await page.click("#applicationDetailBack");
+        await page.waitForFunction(() => $("#applicationDetail").is(":hidden"), {timeout: 15000});
     }
     await verifyApplicationTypeFilter(page);
 

@@ -107,7 +107,80 @@ const assert = require("assert");
             {
                 "Authorization": `Bearer ${entity.registration_access_token}`
             });
+
+        await verifyPublicClient();
     } finally {
         await cas.doDelete("https://localhost:8443/cas/actuator/registeredServices", 200);
     }
 })();
+
+async function verifyPublicClient() {
+    await cas.separator();
+    await cas.log("A public client registers without a client secret, exchanges its code with PKCE alone and rotates its refresh token");
+    const redirectUrl = "https://localhost:9859/anything/public";
+    const body = JSON.stringify({
+        "application_type": "web",
+        "client_name": "Public Client",
+        "redirect_uris": [redirectUrl],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "scope": "openid profile offline_access client_registration_scope",
+        "token_endpoint_auth_method": "none"
+    }, undefined, 2);
+    const result = await cas.doRequest("https://localhost:8443/cas/oidc/register", "POST",
+        {
+            "Content-Length": body.length,
+            "Content-Type": "application/json"
+        }, 201, body);
+    const client = JSON.parse(result.toString());
+    await cas.log(client);
+    assert(client.client_secret === undefined, "A public client must not receive a client secret");
+    assert(client.token_endpoint_auth_method === "none");
+    assert(client.scope === "offline_access openid profile", `Unexpected registered scopes ${client.scope}`);
+
+    const codeChallenge = "cwr1RXW4wcqyi0Eq9h1tD2tliFRYf36HMqG0lumwCtE";
+    const codeVerifier = "zkuyfY0CcG1yuVojREYwtbnpjOsOleD.OWkBpNVTHKyABMJ0ly_ZKTeOi."
+        + "STPvshXsHyShcyAzm6z4ThKr2Y91RKFLvmOkJEiBhaSzIp~YHH3wkrzlB6m~y8h~td_pPg";
+    const browser = await cas.newBrowser(cas.browserOptions());
+    try {
+        const page = await cas.newPage(browser);
+        const url = `https://localhost:8443/cas/oidc/authorize?response_type=code&client_id=${client.client_id}&scope=openid%20offline_access%20client_registration_scope`
+            + `&redirect_uri=${redirectUrl}&code_challenge=${codeChallenge}&code_challenge_method=S256&state=1735fd6c43c14`;
+        await cas.goto(page, url);
+        await cas.loginWith(page);
+        if (await cas.isVisible(page, "#allow")) {
+            await cas.click(page, "#allow");
+            await cas.waitForNavigation(page);
+        }
+        const code = await cas.assertParameter(page, "code");
+        const tokenUrl = `https://localhost:8443/cas/oidc/token?grant_type=authorization_code&client_id=${client.client_id}`
+            + `&redirect_uri=${redirectUrl}&code=${code}&code_verifier=${codeVerifier}`;
+        const headers = {"Content-Type": "application/x-www-form-urlencoded"};
+        let refreshToken = undefined;
+        await cas.doPost(tokenUrl, "", headers, async (res) => {
+            await cas.log(res.data);
+            assert(res.data.access_token !== undefined);
+            assert(res.data.refresh_token !== undefined, "A public client that registers the refresh_token grant must receive a refresh token");
+            assert(res.data.id_token !== undefined);
+            assert(!`${res.data.scope}`.includes("client_registration_scope"), "A registered client must not obtain the client registration scope");
+            refreshToken = res.data.refresh_token;
+        }, (error) => {
+            throw `A public client must obtain an access token with PKCE alone: ${error}`;
+        });
+
+        const refreshUrl = `https://localhost:8443/cas/oidc/token?grant_type=refresh_token&client_id=${client.client_id}`;
+        await cas.doPost(`${refreshUrl}&refresh_token=${refreshToken}`, "", headers, async (res) => {
+            await cas.log(res.data);
+            assert(res.data.access_token !== undefined);
+            assert(res.data.refresh_token !== undefined && res.data.refresh_token !== refreshToken,
+                "A public client must receive a new refresh token on every refresh");
+        }, (error) => {
+            throw `A public client must refresh its tokens without a client secret: ${error}`;
+        });
+        const reusedStatus = await cas.doPost(`${refreshUrl}&refresh_token=${refreshToken}`, "", headers,
+            (res) => res.status, (error) => error.response?.status);
+        assert(reusedStatus >= 400, `A rotated refresh token must not be accepted again, but got ${reusedStatus}`);
+    } finally {
+        await cas.closeBrowser(browser);
+    }
+}

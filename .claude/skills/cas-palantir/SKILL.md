@@ -69,6 +69,10 @@ General view, theme and template rules are in the `cas-ui` skill.
   lazy, or behind a page init.
 - In a `th:inline="javascript"` block, never write `[` directly before an inlined `/*[[...]]*/` (as in `[/*[[...]]*/]`):
   Thymeleaf reads `[/` as a closing element and the page fails to render. Put the value on its own line.
+- Every link to an application lands on its detail page (`PalantirApplicationDetail`, palantir-services-detail.js)
+  through `navigateToApplication(id)`, or `openTopApplication(id)` when the application may have been deleted; never
+  open the wizard from a link. `PalantirLinks.CLEARED` and `PalantirLinks.LEFT` put the detail away when the page's own
+  link is followed or another page is shown, so the rail and Back always show what the address names.
 - A page whose link can name something (`PalantirLinks.DETAILS`) also clears it when its bare link is followed
   (`PalantirLinks.CLEARED`), so Back to `#users` shows no user; decide whether an application exists from its own
   read, never from the list read earlier.

@@ -210,6 +210,36 @@ class OidcClientConfigurationEndpointControllerTests {
             assertFalse(renewedSecret.hasClientSecretExpired(service));
         }
 
+        @Test
+        void verifyUpdateToPublicClientRemovesSecret() throws Throwable {
+            val clientId = UUID.randomUUID().toString();
+            var service = getOidcRegisteredService(clientId);
+            servicesManager.save(service);
+            assertFalse(service.getClientSecrets().isEmpty());
+
+            val jsonBody = """
+                {"redirect_uris": ["https://apereo.github.io"],
+                "client_name": "Apereo Blog",
+                "token_endpoint_auth_method": "none"
+                }""";
+            val accessToken = getAccessToken(clientId, Set.of(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+            ticketRegistry.addTicket(accessToken);
+            mockMvc
+                .perform(patch("/cas/oidc/" + OidcConstants.CLIENT_CONFIGURATION_URL)
+                    .param(OAuth20Constants.CLIENT_ID, clientId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                    .accept(MediaType.APPLICATION_JSON)
+                    .content(jsonBody)
+                    .with(withHttpRequestProcessor())
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token_endpoint_auth_method").value("none"))
+                .andExpect(jsonPath("$.client_secret").doesNotExist())
+                .andExpect(jsonPath("$.client_secret_expires_at").doesNotExist());
+            service = servicesManager.findServiceBy(service.getId(), OidcRegisteredService.class);
+            assertTrue(service.getClientSecrets().isEmpty());
+        }
+
 
         /**
          * An update that is refused leaves the client as it was, although the services manager may hand out the very

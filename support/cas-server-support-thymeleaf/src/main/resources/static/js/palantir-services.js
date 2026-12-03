@@ -701,6 +701,7 @@ async function initializeServiceButtons() {
         table: applicationsTable,
         selector: "#applicationsTable tbody tr",
         items: {
+            details: {name: "Open Details", icon: contextMenuIcon("mdi-card-text-outline")},
             editPlain: {name: "Edit in Editor", icon: contextMenuIcon("mdi-pencil")},
             editWizard: {name: "Edit in Wizard", icon: contextMenuIcon("mdi-wizard-hat")},
             duplicate: {name: "Duplicate Application", write: "registeredServices", icon: contextMenuIcon("mdi-content-duplicate")},
@@ -758,7 +759,9 @@ async function initializeServiceButtons() {
 
     applicationActionHandler = (key, context) => {
         const serviceId = context.rowData.serviceId;
-        if (key === "editPlain") {
+        if (key === "details") {
+            navigateToApplication(serviceId);
+        } else if (key === "editPlain") {
             editService(serviceId, false);
         } else if (key === "editWizard") {
             editService(serviceId, true);
@@ -1416,8 +1419,11 @@ function renderApplicationCards() {
                 ${describePalantirDescription(service.description) ? `<div class="palantir-application-card-description">${renderPalantirDescription(service.description)}</div>` : ""}
                 ${tags.length > 0 || links.length > 0 ? `<div class="palantir-application-card-tags">${tags.join("")}${links.join("")}</div>` : ""}
                 <footer class="palantir-application-card-actions">
+                    <button type="button" class="palantir-button" data-application-action="details">
+                        <i class="mdi mdi-card-text-outline" aria-hidden="true"></i>Details
+                    </button>
                     <button type="button" class="palantir-button is-primary" data-application-action="editWizard">
-                        <i class="mdi mdi-wizard-hat" aria-hidden="true"></i>Open in wizard
+                        <i class="mdi mdi-wizard-hat" aria-hidden="true"></i>Open in Wizard
                     </button>
                     <button type="button" class="palantir-button" data-application-action="editPlain">
                         <i class="mdi mdi-code-json" aria-hidden="true"></i>JSON
@@ -1495,7 +1501,9 @@ function initializeApplicationCards() {
     table.off("draw.palantirCards").on("draw.palantirCards", () => {
         updateApplicationsSummary();
         renderApplicationCards();
+        PalantirApplicationDetail.refresh();
     });
+    PalantirApplicationDetail.initialize();
 
     const body = document.querySelector("#applicationsTable tbody");
     if (body && !body.dataset.cardsObserved) {
