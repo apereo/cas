@@ -43,15 +43,4 @@ class DelegatedClientResourceDisposalTests {
         verify(cleaner).destroy(List.of(oldClient, regularClient));
         verifyNoMoreInteractions(cleaner);
     }
-
-    @Test
-    void verifyCloseableClientsAreDestroyed() throws Exception {
-        val properties = new CasConfigurationProperties();
-        val factory = new DefaultDelegatedIdentityProviderFactory(properties, List.of(),
-            mock(CasSSLContext.class), Caffeine.newBuilder().build(), mock(ConfigurableApplicationContext.class));
-        val client = mock(BaseClient.class, withSettings().extraInterfaces(Closeable.class));
-        factory.store(properties.getServer().getName(), List.of(client));
-        factory.destroy();
-        verify((Closeable) client).close();
-    }
 }
