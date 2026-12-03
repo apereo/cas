@@ -3,6 +3,7 @@ package org.apereo.cas.oidc.web.controllers.dynareg;
 import module java.base;
 import org.apereo.cas.configuration.support.Beans;
 import org.apereo.cas.oidc.OidcConfigurationContext;
+import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.dynareg.OidcClientIdMetadataDocumentFetcher;
 import org.apereo.cas.oidc.dynareg.OidcClientRegistrationRequest;
 import org.apereo.cas.oidc.profile.OidcUserProfileSigningAndEncryptionService;
@@ -13,6 +14,7 @@ import org.apereo.cas.services.OidcRedirectUriUtils;
 import org.apereo.cas.services.OidcRegisteredService;
 import org.apereo.cas.services.OidcSubjectTypes;
 import org.apereo.cas.services.PairwiseOidcRegisteredServiceUsernameAttributeProvider;
+import org.apereo.cas.support.oauth.OAuth20ClientAuthenticationMethods;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.services.OAuthRegisteredServiceClientSecret;
@@ -34,7 +36,9 @@ import tools.jackson.databind.ObjectMapper;
  * This is {@link OidcDefaultClientRegistrationRequestTranslator}. A registration request is validated before the client
  * it updates, which may be the very instance the services manager hands out, is changed, so that a refused update leaves
  * the client as it was. The {@code sector_identifier_uri} of a client is fetched with the protections of client ID
- * metadata documents: public addresses only, no redirects, a single attempt, a bounded size and a timeout.
+ * metadata documents: public addresses only, no redirects, a single attempt, a bounded size and a timeout. A client is
+ * given the scopes it asks for that discovery advertises, or all of them when it asks for none, but never the scopes that
+ * register or configure clients, and {@code offline_access} only with the {@code refresh_token} grant.
  *
  * @author Misagh Moayyed
  * @since 6.6.0
@@ -53,6 +57,8 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
     private static final int GENERATED_CLIENT_NAME_LENGTH = 8;
 
     private static final int PAIRWISE_SUBJECT_SALT_LENGTH = 32;
+
+    private static final Set<String> REGISTRATION_SCOPES = Set.of(OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE);
 
     private final ObjectProvider<OidcConfigurationContext> configurationContext;
 
@@ -110,7 +116,9 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
         if (StringUtils.isBlank(registeredService.getClientId())) {
             registeredService.setClientId(context.getClientIdGenerator().getNewString());
         }
-        if (registeredService.getClientSecrets() == null || registeredService.getClientSecrets().isEmpty()) {
+        if (!OidcClientRegistrationUtils.usesClientSecret(registeredService.getTokenEndpointAuthenticationMethod())) {
+            registeredService.setClientSecrets(new ArrayList<>());
+        } else if (registeredService.getClientSecrets() == null || registeredService.getClientSecrets().isEmpty()) {
             val clientSecret = context.getClientSecretGenerator().getNewString();
             val encodedSecret = context.getRegisteredServiceCipherExecutor().encode(clientSecret);
             registeredService.setClientSecrets(CollectionUtils.wrapList(OAuthRegisteredServiceClientSecret.withoutExpiration(encodedSecret)));
@@ -185,22 +193,38 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
         FunctionUtils.doIfNotNull(registrationRequest.getTlsClientAuthSubjectDn(), registeredService::setTlsClientAuthSubjectDn);
     }
 
+    private Set<String> determineScopes(final OidcClientRegistrationRequest registrationRequest, final Collection<String> grantTypes) {
+        val discovery = configurationContext.getObject().getCasProperties().getAuthn().getOidc().getDiscovery();
+        val scopes = new HashSet<>(discovery.getScopes());
+        scopes.removeAll(REGISTRATION_SCOPES);
+        if (!grantTypes.contains(OAuth20GrantTypes.REFRESH_TOKEN.getType())) {
+            scopes.remove(OidcConstants.StandardScopes.OFFLINE_ACCESS.getScope());
+        }
+        if (StringUtils.isNotBlank(registrationRequest.getScope())) {
+            scopes.retainAll(List.of(registrationRequest.getScope().trim().split("\\s+")));
+        }
+        return scopes;
+    }
+
     private void processScopesAndResponsesAndGrants(final OidcClientRegistrationRequest registrationRequest,
                                                     final OidcRegisteredService registeredService) {
-        val context = configurationContext.getObject();
         FunctionUtils.doIfNotNull(registrationRequest.getGrantTypes(),
             _ -> registeredService.setSupportedGrantTypes(new HashSet<>(registrationRequest.getGrantTypes())));
         FunctionUtils.doIfNotNull(registrationRequest.getResponseTypes(),
             _ -> registeredService.setSupportedResponseTypes(new HashSet<>(registrationRequest.getResponseTypes())));
 
-        val properties = context.getCasProperties();
-        val supportedScopes = new HashSet<>(properties.getAuthn().getOidc().getDiscovery().getScopes());
-        registeredService.setScopes(supportedScopes);
         if (registeredService.getSupportedGrantTypes().isEmpty()) {
             registeredService.setSupportedGrantTypes(CollectionUtils.wrapHashSet(OAuth20GrantTypes.AUTHORIZATION_CODE.getType()));
         }
         if (registeredService.getSupportedResponseTypes().isEmpty()) {
             registeredService.setSupportedResponseTypes(CollectionUtils.wrapHashSet(OAuth20ResponseTypes.CODE.getType()));
+        }
+
+        val refreshTokens = registeredService.getSupportedGrantTypes().contains(OAuth20GrantTypes.REFRESH_TOKEN.getType());
+        registeredService.setScopes(determineScopes(registrationRequest, registeredService.getSupportedGrantTypes()));
+        registeredService.setGenerateRefreshToken(refreshTokens);
+        if (refreshTokens && Strings.CI.equals(OAuth20ClientAuthenticationMethods.NONE.getType(), registeredService.getTokenEndpointAuthenticationMethod())) {
+            registeredService.setRenewRefreshToken(true);
         }
     }
 
@@ -322,6 +346,14 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
         }
 
         val oidc = context.getCasProperties().getAuthn().getOidc();
+        val authenticationMethod = registrationRequest.getTokenEndpointAuthMethod();
+        if (StringUtils.isNotBlank(authenticationMethod) && !oidc.getDiscovery().getTokenEndpointAuthMethodsSupported().contains(authenticationMethod)) {
+            throw new IllegalArgumentException("Unsupported token endpoint authentication method " + authenticationMethod);
+        }
+        if (StringUtils.isNotBlank(registrationRequest.getScope())) {
+            val grantTypes = Objects.requireNonNullElseGet(registrationRequest.getGrantTypes(), List::<String>of);
+            Assert.notEmpty(determineScopes(registrationRequest, grantTypes), "None of the requested scopes can be granted to the client");
+        }
         if (!oidc.getRegistration().getDynamicClientRegistrationMode().isProtected()
             && (StringUtils.isNotBlank(registrationRequest.getPolicyUri()) || StringUtils.isNotBlank(registrationRequest.getLogo()))) {
             val hosts = registrationRequest.getRedirectUris()

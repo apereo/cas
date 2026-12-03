@@ -47,6 +47,9 @@ public class OidcClientRegistrationResponse implements Serializable {
     @JsonSetter(nulls = Nulls.AS_EMPTY)
     private List<String> grantTypes = new ArrayList<>();
 
+    @JsonProperty("scope")
+    private String scope;
+
     @JsonProperty("logo_uri")
     private String logo;
 
@@ -96,7 +99,7 @@ public class OidcClientRegistrationResponse implements Serializable {
     private String registrationClientUri;
     
     @JsonProperty("client_secret_expires_at")
-    private long clientSecretExpiresAt;
+    private Long clientSecretExpiresAt;
     
     @JsonProperty("client_id_issued_at")
     private long clientIdIssuedAt;

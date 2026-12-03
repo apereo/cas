@@ -48,6 +48,14 @@ public class OAuth20ProofKeyCodeExchangeAuthenticator extends OAuth20ClientIdCli
     }
 
     @Override
+    protected boolean isAuthenticationMethodSupported(final HttpServletRequest request, final OAuthRegisteredService registeredService,
+                                                      final OAuth20ClientAuthenticationMethods requiredAuthnMethod) {
+        return super.isAuthenticationMethodSupported(request, registeredService, requiredAuthnMethod)
+            || (isPublicClientRequest(request)
+            && super.isAuthenticationMethodSupported(request, registeredService, OAuth20ClientAuthenticationMethods.NONE));
+    }
+
+    @Override
     protected boolean canAuthenticate(final HttpServletRequest request) {
         return getRequestParameterResolver().resolveRequestParameter(request, OAuth20Constants.CODE_VERIFIER).isPresent()
             && getRequestParameterResolver().resolveRequestParameter(request, OAuth20Constants.CODE).isPresent();

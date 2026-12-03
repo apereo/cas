@@ -1105,6 +1105,27 @@ class OAuth20AccessTokenEndpointControllerTests {
         }
 
         @Test
+        void verifyPKCEPublicClientWithAuthenticationMethodNone() throws Throwable {
+            val principal = createPrincipal();
+            val service = addRegisteredService(CollectionUtils.wrapSet(OAuth20GrantTypes.AUTHORIZATION_CODE), CLIENT_SECRET);
+            service.setClientSecrets(new ArrayList<>());
+            service.setTokenEndpointAuthenticationMethod(OAuth20ClientAuthenticationMethods.NONE.getType());
+            servicesManager.save(service);
+            val code = addCodeWithChallenge(principal, service, CODE_CHALLENGE, CODE_CHALLENGE_METHOD_PLAIN);
+
+            val mockRequest = new MockHttpServletRequest(HttpMethod.GET.name(), CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL);
+            mockRequest.setParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+            mockRequest.setParameter(OAuth20Constants.REDIRECT_URI, REDIRECT_URI);
+            mockRequest.setParameter(OAuth20Constants.CODE_VERIFIER, CODE_CHALLENGE);
+            mockRequest.setParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.AUTHORIZATION_CODE.name().toLowerCase(Locale.ENGLISH));
+            mockRequest.setParameter(OAuth20Constants.CODE, code.getId());
+
+            val result = performOAuthRequest(mockRequest);
+            assertEquals(HttpStatus.SC_OK, result.getResponse().getStatus());
+            assertTrue(getModelAndView(result).getModel().containsKey(OAuth20Constants.ACCESS_TOKEN));
+        }
+
+        @Test
         void verifyPKCECodeVerifier() throws Throwable {
             val principal = createPrincipal();
             val service = addRegisteredService(CollectionUtils.wrapSet(OAuth20GrantTypes.AUTHORIZATION_CODE), CLIENT_SECRET);

@@ -21,6 +21,23 @@ The registration endpoint's response on a successful operation will contain info
 along with an access token found at `registration_access_token` which can be used to update or retrieve the registered
 entity found at `registration_client_uri`.
 
+A client secret is issued only to clients that authenticate with one: those that ask for `client_secret_basic`,
+`client_secret_post` or `client_secret_jwt`, or name no authentication method. Public clients that register with `none`
+receive no secret and exchange their authorization code with [PKCE](OAuth-ProtocolFlow-AuthorizationCode.html#proof-key-code-exchange-pkce) alone, and clients that
+authenticate with keys or certificates (`private_key_jwt`, `tls_client_auth`) receive no secret either. A client that
+changes its authentication method to one of these loses its secret, and a method that the discovery document does not
+advertise is refused.
+
+A client is given the scopes it asks for in its `scope` metadata that the discovery document advertises, or every
+advertised scope when it asks for none; a request none of whose scopes can be granted is refused. The scopes that
+register or configure clients, `client_registration_scope` and `client_configuration_scope`, are never given to a
+registered client, not even one registered before this rule, so it cannot obtain a token that registers further clients. The registration response lists the
+scopes, grant types and response types the client was given.
+
+Refresh tokens are issued only to clients that register the `refresh_token` grant; the `offline_access` scope is
+granted to those clients alone. A public client receives a new refresh token on every refresh, and the one it used
+stops working, so a leaked refresh token cannot be replayed once the client has used it.
+
 The redirect URIs of a registered client are matched exactly, case included: characters such as `.` and `?` stand for
 themselves, and any number of redirect URIs can be registered. Clients registered with an earlier version keep the
 pattern they were registered with until they update their registration.

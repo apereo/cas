@@ -685,6 +685,22 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
 ### OAuth & OpenID Connect
 {: .changed data-area="oidc"}
 
+- {: .fixed data-area="oidc"} Clients registered [dynamically](../authentication/OIDC-Authentication-Dynamic-Registration.html)
+  or from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html) are no
+  longer given the scopes that register or configure clients, which let such a client obtain a token that registers
+  further clients even when registration is protected; clients registered earlier lose them as the service registry
+  loads them. A client is now given the scopes it asks for in its `scope`
+  metadata, or every scope discovery advertises when it asks for none, and the registration response lists the scopes,
+  grant types and response types it was given rather than all of those CAS supports.
+- {: .fixed data-area="oidc"} Public clients whose token endpoint authentication method is `none`, such as clients
+  registered from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html)
+  or [dynamically](../authentication/OIDC-Authentication-Dynamic-Registration.html), can exchange their authorization code
+  with PKCE alone and use their refresh tokens; such requests used to be refused as if the client had to send a secret.
+  Dynamically registered clients that authenticate with `none`, keys or certificates are no longer given a client secret,
+  and a client that switches to one of those methods loses the secret it had. A token endpoint authentication method
+  that discovery does not advertise is refused, and `client_secret_expires_at` is `0` for a secret that does not expire.
+  Such clients receive refresh tokens only when they register the `refresh_token` grant, right after registering
+  rather than once the service registry reloads, and public clients receive a new refresh token on every refresh.
 - {: .fixed data-area="oidc"} The claims of a [DPoP proof](../authentication/OIDC-Authentication-DPoP.html) no longer become
   attributes of the client that sent it; CAS keeps only the proof and the thumbprint of its key. The client signs its
   proof with a key of its own choosing, so a proof that named another `client_id` could make the token endpoint act

@@ -175,8 +175,6 @@ public class DefaultOidcClientIdMetadataDocumentResolver implements OidcClientId
             registeredService.setServiceId(OidcClientRegistrationUtils.toServiceId(registrationRequest.getRedirectUris()));
             registeredService.setEvaluationOrder(Integer.MAX_VALUE);
             registeredService.setBypassApprovalPrompt(false);
-            registeredService.setGenerateRefreshToken(registrationRequest.getGrantTypes()
-                .contains(OAuth20GrantTypes.REFRESH_TOKEN.getType()));
             registeredService.setDescription("Registered from the client ID metadata document at " + document.clientId());
 
             val now = ZonedDateTime.now(ZoneOffset.UTC);
