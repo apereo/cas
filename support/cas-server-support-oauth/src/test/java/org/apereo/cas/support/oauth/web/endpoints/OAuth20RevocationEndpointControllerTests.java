@@ -4,6 +4,8 @@ import org.apereo.cas.AbstractOAuth20Tests;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
 
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.PlainJWT;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Tag;
@@ -148,8 +150,12 @@ class OAuth20RevocationEndpointControllerTests extends AbstractOAuth20Tests {
         val mockResponse = new MockHttpServletResponse();
         mockRequest.setParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
         mockRequest.setParameter(OAuth20Constants.CLIENT_SECRET, CLIENT_SECRET);
-        mockRequest.setParameter(OAuth20Constants.TOKEN, jwt);
+        mockRequest.setParameter(OAuth20Constants.TOKEN, new PlainJWT(new JWTClaimsSet.Builder().jwtID(accessToken.getId()).build()).serialize());
         requiresAuthenticationInterceptor.preHandle(mockRequest, mockResponse, null);
+        oAuth20RevocationController.handleRequest(mockRequest, mockResponse);
+        assertNotNull(ticketRegistry.getTicket(accessToken.getId()));
+
+        mockRequest.setParameter(OAuth20Constants.TOKEN, jwt);
         oAuth20RevocationController.handleRequest(mockRequest, mockResponse);
         assertEquals(HttpStatus.OK.value(), mockResponse.getStatus());
         assertNull(ticketRegistry.getTicket(accessToken.getId()));
