@@ -275,7 +275,7 @@ class HazelcastTicketRegistryTests {
             val instance = mock(HazelcastInstance.class);
             val ticketMap = mock(IMap.class);
             when(instance.getMap(anyString())).thenReturn(ticketMap);
-            when(ticketMap.executeOnKeys(anySet(), any())).thenAnswer(invocation -> ((Set<String>) invocation.getArgument(0))
+            when(ticketMap.executeOnKeys(anySet(), any())).thenAnswer(invocation -> ((Collection<String>) invocation.getArgument(0))
                 .stream().collect(Collectors.toMap(Function.identity(), _ -> Boolean.TRUE)));
             when(ticketMap.remove(anyString())).thenReturn(mock(HazelcastTicketDocument.class));
             val registry = new HazelcastTicketRegistry(CipherExecutor.noOp(), ticketSerializationManager, ticketCatalog,

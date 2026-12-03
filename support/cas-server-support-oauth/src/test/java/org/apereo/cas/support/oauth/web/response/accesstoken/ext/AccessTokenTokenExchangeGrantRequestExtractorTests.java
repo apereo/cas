@@ -12,8 +12,8 @@ import org.apereo.cas.support.oauth.validator.token.OAuth20InvalidRequestExcepti
 import org.apereo.cas.support.oauth.validator.token.OAuth20TokenExchangeResolution;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
 import org.apereo.cas.ticket.InvalidTicketException;
-import org.apereo.cas.ticket.OAuth20Token;
 import org.apereo.cas.ticket.OAuth20UnauthorizedScopeRequestException;
+import org.apereo.cas.ticket.Ticket;
 import org.apereo.cas.token.JwtBuilder;
 import org.apereo.cas.util.RandomUtils;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -183,7 +183,7 @@ class AccessTokenTokenExchangeGrantRequestExtractorTests extends AbstractOAuth20
         storeProfileIntoSession(request, userProfile);
 
         val tokenContext = extractor.extract(request, new MockHttpServletResponse());
-        assertEquals(refreshToken.getId(), ((OAuth20Token) tokenContext.getSubjectToken()).getId());
+        assertEquals(refreshToken.getId(), ((Ticket) tokenContext.getSubjectToken()).getId());
         assertEquals(OAuth20TokenExchangeTypes.REFRESH_TOKEN, tokenContext.getSubjectTokenType());
         assertEquals(OAuth20TokenExchangeTypes.REFRESH_TOKEN, tokenContext.getRequestedTokenType());
         assertEquals(Set.of("https://api.example.org/"), tokenContext.getResources());

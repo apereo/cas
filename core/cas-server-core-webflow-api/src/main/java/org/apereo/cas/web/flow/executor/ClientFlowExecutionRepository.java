@@ -151,7 +151,7 @@ public class ClientFlowExecutionRepository implements FlowExecutionRepository, F
     protected void recordWebflowTenant(final FlowExecution execution) {
         val clientInfo = Objects.requireNonNull(ClientInfoHolder.getClientInfo(), "Client info cannot be null");
         val conversationScope = execution.getConversationScope();
-        if (StringUtils.isBlank((String) conversationScope.get(WEBFLOW_TENANT)) && StringUtils.isNotBlank(clientInfo.getTenant())) {
+        if (StringUtils.isBlank((CharSequence) conversationScope.get(WEBFLOW_TENANT)) && StringUtils.isNotBlank(clientInfo.getTenant())) {
             conversationScope.put(WEBFLOW_TENANT, clientInfo.getTenant());
         }
     }

@@ -258,9 +258,10 @@ public class OAuth20AuthorizeEndpointController<T extends OAuth20ConfigurationCo
             .orElseThrow()
             .build();
 
-        val payload = Optional.ofNullable(authzRequest.getAccessTokenRequest())
+        val requested = Optional.ofNullable(authzRequest.getAccessTokenRequest())
             .orElseGet(Unchecked.supplier(() -> prepareAccessTokenRequestContext(authzRequest,
                 registeredService, request, response, service, authentication)));
+        val payload = requested.withScopes(narrowRequestedScopes(registeredService, requested.getScopes()));
 
         val result = registeredBuilders
             .stream()
@@ -291,6 +292,18 @@ public class OAuth20AuthorizeEndpointController<T extends OAuth20ConfigurationCo
                 new OAuth20AuthorizationResponseEvent(this, ClientInfoHolder.getClientInfo(), protocolContext));
         }
         return result;
+    }
+
+    /**
+     * The requested scopes that the authorization may grant to the application. All of them by default; a protocol
+     * that defines scopes an application must be registered with removes those the application is not registered with.
+     *
+     * @param registeredService the registered service
+     * @param scopes            the requested scopes
+     * @return the scopes to grant
+     */
+    protected Set<String> narrowRequestedScopes(final OAuthRegisteredService registeredService, final Set<String> scopes) {
+        return scopes;
     }
 
     protected AccessTokenRequestContext prepareAccessTokenRequestContext(

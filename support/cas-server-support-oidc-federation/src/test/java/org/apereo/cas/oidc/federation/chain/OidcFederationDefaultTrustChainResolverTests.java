@@ -104,7 +104,7 @@ class OidcFederationDefaultTrustChainResolverTests {
 
             assertThrows(ResolveException.class, () -> new OidcFederationBoundedEntityStatementRetriever(delegate, 5)
                 .fetchEntityConfiguration(new EntityID(entityId)));
-            assertEquals(entityConfiguration, new OidcFederationBoundedEntityStatementRetriever(delegate, 6)
+            assertSame(entityConfiguration, new OidcFederationBoundedEntityStatementRetriever(delegate, 6)
                 .fetchEntityConfiguration(new EntityID(entityId)));
 
             val properties = new OidcFederationProperties()

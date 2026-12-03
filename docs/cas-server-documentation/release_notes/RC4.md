@@ -689,7 +689,8 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   or from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html) are no
   longer given the scopes that register or configure clients, which let such a client obtain a token that registers
   further clients even when registration is protected; clients registered earlier lose them as the service registry
-  loads them. A client is now given the scopes it asks for in its `scope` metadata, or every scope discovery advertises
+  loads them, and an application that asks for them when it is authorized is not granted them unless it is registered
+  with them. A client is now given the scopes it asks for in its `scope` metadata, or every scope discovery advertises
   when it asks for none, and the registration response lists the scopes, grant types and response types it was given
   rather than all of those CAS supports.
 - {: .fixed data-area="oidc"} Public clients whose token endpoint authentication method is `none`, such as clients

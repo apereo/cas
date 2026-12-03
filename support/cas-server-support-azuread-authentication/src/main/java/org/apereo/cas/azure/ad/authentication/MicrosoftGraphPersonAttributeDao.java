@@ -148,6 +148,7 @@ public class MicrosoftGraphPersonAttributeDao extends BasePersonAttributeDao {
         }
     }
 
+    @FunctionalInterface
     private interface GraphApiService {
         @GET("users/{upn}")
         Call<User> getUserByUserPrincipalName(
@@ -157,6 +158,7 @@ public class MicrosoftGraphPersonAttributeDao extends BasePersonAttributeDao {
             String selectQuery);
     }
 
+    @FunctionalInterface
     private interface GraphAuthApiService {
         @FormUrlEncoded
         @POST("oauth2/token")
