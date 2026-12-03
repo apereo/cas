@@ -99,6 +99,7 @@ public class SamlIdPAuthenticationContext implements Serializable {
             val binding = contexts.get(SAMLPeerEntityContext.class.getName());
             val subcontext = messageContext.ensureSubcontext(SAMLPeerEntityContext.class);
             subcontext.setEntityId((String) binding.properties.get("entityId"));
+            subcontext.setAuthenticated(Boolean.TRUE.equals(binding.properties.get("authenticated")));
         }
         return messageContext;
     }
