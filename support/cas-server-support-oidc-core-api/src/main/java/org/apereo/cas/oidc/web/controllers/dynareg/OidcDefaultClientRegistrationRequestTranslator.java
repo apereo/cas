@@ -347,7 +347,8 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
 
         val oidc = context.getCasProperties().getAuthn().getOidc();
         val authenticationMethod = registrationRequest.getTokenEndpointAuthMethod();
-        if (StringUtils.isNotBlank(authenticationMethod) && !oidc.getDiscovery().getTokenEndpointAuthMethodsSupported().contains(authenticationMethod)) {
+        if (StringUtils.isNotBlank(authenticationMethod)
+            && !context.getDiscoverySettings().getTokenEndpointAuthMethodsSupported().contains(authenticationMethod)) {
             throw new IllegalArgumentException("Unsupported token endpoint authentication method " + authenticationMethod);
         }
         if (StringUtils.isNotBlank(registrationRequest.getScope())) {

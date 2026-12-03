@@ -307,6 +307,18 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   translates a `SerializationUtils.clone` of the registered service (the services manager hands out its cached
   instance); any clone or translation failure is `400 invalid_client_metadata`. GET renews an expired secret on a clone
   too, falling back to the cached instance only when it cannot be cloned.
+- Scopes of clients CAS registers (DCR and client ID metadata documents, both through the translator): the requested
+  `scope` within `discovery.scopes`, all of them when none is asked, never `client_registration_scope` or
+  `client_configuration_scope` (the protected registration endpoint takes any token with the registration scope, so a
+  registered client holding it could mint registration tokens through a login), `offline_access` only with the
+  `refresh_token` grant (`OidcServiceRegistryListener` turns `generateRefreshToken` on for `offline_access` at every
+  load, so the two must agree). The listener also strips the registration scopes from such clients registered earlier.
+  The registration access token is built directly by the factory and needs no service scope.
+- Secrets of clients CAS registers: `OidcClientRegistrationUtils.usesClientSecret` (blank method or `client_secret_*`);
+  `none`, key and certificate methods get none and lose an existing one on update, and the response then has neither
+  `client_secret` nor `client_secret_expires_at` (`0` for a secret without expiry, RFC 7591 3.2.1). The method must be
+  in the effective discovery settings (`OidcConfigurationContext.getDiscoverySettings()`, which adds the attestation
+  methods), not the raw properties. Public clients with refresh tokens rotate them (`renewRefreshToken`, RFC 9700).
 - Address policy shared by core and federation: `DefaultOidcClientIdMetadataDocumentFetcher.isPublicAddress` (client
   documents) and `isAllowedWithPrivateNetworks(InetAddress|URL)` (federation, client `jwks` URLs: only
   link-local/any-local/multicast refused; IP literals always checked, host names skipped through a JVM proxy). IPv4-mapped
