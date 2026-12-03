@@ -71,7 +71,13 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   Both policy fields are also Palantir wizard fields (`palantir-services-wizard-oauth.js`, suggestions, and the
   `palantir-services-editor` round trip).
 - A refused actor refuses the exchange (never issue without it), and `OAuth20DefaultTokenGenerator.determineActor` keeps
-  the subject token's `act`, nesting it under a new actor (RFC 8693 section 4.1).
+  the subject token's `act`, nesting it under a new actor (RFC 8693 section 4.1). `act` holds `sub` and `client_id`: the
+  base extractor stamps the actor token's client id on the actor authentication (`client_id` attribute; ID-token actors
+  get it from the authentication builder), and `determineActor` reads it from there. `iss` waits for E1 (external
+  actors). Per-user actor authorization is the policy's `allowedActorsAttribute` (in `canSubjectTokenActAs`): the
+  subject token's principal attribute of that name must list the actor's `sub`, exactly (never authentication
+  attributes: the OIDC `claims` request parameter lands there, so a client could name its own actors); `may_act` is
+  not issued or read yet.
 - The exchanged token goes through `bindProofOfPossession` like other grants, and the validator's `verifyTokenBinding`
   makes a DPoP-bound subject or actor token need a proof with its key (`invalid_dpop_proof`) and a certificate-bound one
   the client's certificate digest on the profile (`invalid_request`).

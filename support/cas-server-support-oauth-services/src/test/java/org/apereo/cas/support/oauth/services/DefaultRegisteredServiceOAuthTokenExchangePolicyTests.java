@@ -32,6 +32,7 @@ class DefaultRegisteredServiceOAuthTokenExchangePolicyTests {
             .setAllowedActorTokenTypes(Set.of(".*"))
             .setRequireActorToken(true)
             .setAllowRefreshTokenSubject(true)
+            .setAllowedActorsAttribute("delegates")
             .setMaxTimeToLive("PT5M");
         assertTrue(policy.isTokenExchangeAllowed(new OAuthRegisteredService(), Set.of("resource"),
             Set.of("audience"), "access-token"));
@@ -43,6 +44,7 @@ class DefaultRegisteredServiceOAuthTokenExchangePolicyTests {
         assertFalse(new DefaultRegisteredServiceOAuthTokenExchangePolicy().requiresActorToken());
         assertTrue(strategyRead.allowsRefreshTokenSubject());
         assertFalse(new DefaultRegisteredServiceOAuthTokenExchangePolicy().allowsRefreshTokenSubject());
+        assertEquals("delegates", strategyRead.getAllowedActorsAttribute());
     }
 
     @Test
@@ -132,5 +134,28 @@ class DefaultRegisteredServiceOAuthTokenExchangePolicyTests {
             CoreAuthenticationTestUtils.getPrincipal(UUID.randomUUID().toString(), Map.of("common-name", List.of("anything-cas"))));
         val subject = CoreAuthenticationTestUtils.getAuthentication(CoreAuthenticationTestUtils.getPrincipal(UUID.randomUUID().toString()));
         assertTrue(policy.canSubjectTokenActAs(subject, actor, "anything"));
+    }
+
+    @Test
+    void verifyActorAllowedForSubject() {
+        val admin = CoreAuthenticationTestUtils.getAuthentication(CoreAuthenticationTestUtils.getPrincipal("admin"));
+        val other = CoreAuthenticationTestUtils.getAuthentication(CoreAuthenticationTestUtils.getPrincipal("other"));
+        val alice = CoreAuthenticationTestUtils.getAuthentication(
+            CoreAuthenticationTestUtils.getPrincipal("alice", Map.of("delegates", List.of("admin", "helpdesk"))));
+        val bob = CoreAuthenticationTestUtils.getAuthentication(CoreAuthenticationTestUtils.getPrincipal("bob"));
+
+        val unrestricted = new DefaultRegisteredServiceOAuthTokenExchangePolicy();
+        assertTrue(unrestricted.canSubjectTokenActAs(bob, other, "anything"));
+
+        val policy = new DefaultRegisteredServiceOAuthTokenExchangePolicy().setAllowedActorsAttribute("delegates");
+        assertTrue(policy.canSubjectTokenActAs(alice, admin, "anything"));
+        assertFalse(policy.canSubjectTokenActAs(alice, other, "anything"));
+        assertFalse(policy.canSubjectTokenActAs(bob, admin, "anything"));
+
+        val carol = CoreAuthenticationTestUtils.getAuthentication(CoreAuthenticationTestUtils.getPrincipal("carol"),
+            new HashMap<>(Map.of("delegates", List.of("admin"))));
+        assertFalse(policy.canSubjectTokenActAs(carol, admin, "anything"));
+        assertFalse(policy.canSubjectTokenActAs(alice, CoreAuthenticationTestUtils.getAuthentication(
+            CoreAuthenticationTestUtils.getPrincipal("ADMIN")), "anything"));
     }
 }

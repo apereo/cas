@@ -198,18 +198,20 @@ public class OidcCibaController extends BaseOidcController {
     @Operation(summary = "Handle back-channel authn request")
     public ResponseEntity handleBackchannelAuthnRequest(final HttpServletRequest httpRequest, final HttpServletResponse response) throws Throwable {
         val request = withAuthenticatedClientId(httpRequest, response);
-        val cibaRequestContext = buildCibaRequestContext(request, response);
+        val requestedContext = buildCibaRequestContext(request, response);
 
-        var hintCount = StringUtils.isNotBlank(cibaRequestContext.getLoginHint()) ? 1 : 0;
-        hintCount += StringUtils.isNotBlank(cibaRequestContext.getLoginHintToken()) ? 1 : 0;
-        hintCount += StringUtils.isNotBlank(cibaRequestContext.getIdTokenHint()) ? 1 : 0;
+        var hintCount = StringUtils.isNotBlank(requestedContext.getLoginHint()) ? 1 : 0;
+        hintCount += StringUtils.isNotBlank(requestedContext.getLoginHintToken()) ? 1 : 0;
+        hintCount += StringUtils.isNotBlank(requestedContext.getIdTokenHint()) ? 1 : 0;
         if (hintCount > 1) {
             return badCibaRequest("More than one hint specified");
         }
-        if (cibaRequestContext.getScope().isEmpty() || !cibaRequestContext.getScope().contains(OidcConstants.StandardScopes.OPENID.getScope())) {
+        if (requestedContext.getScope().isEmpty() || !requestedContext.getScope().contains(OidcConstants.StandardScopes.OPENID.getScope())) {
             return badCibaRequest("Scope must contain %s".formatted(OidcConstants.StandardScopes.OPENID.getScope()));
         }
-        val registeredService = findRegisteredService(cibaRequestContext);
+        val registeredService = findRegisteredService(requestedContext);
+        val cibaRequestContext = requestedContext.withScope(
+            OAuth20Utils.withoutUnregisteredClientRegistrationScopes(registeredService, requestedContext.getScope()));
         val requestObjectError = validateRequestObject(request, registeredService);
         if (requestObjectError != null) {
             return badCibaRequest(requestObjectError);

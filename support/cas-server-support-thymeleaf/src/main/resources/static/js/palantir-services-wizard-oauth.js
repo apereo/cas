@@ -252,6 +252,17 @@ function createRegisteredServiceOidcTokenExchangePolicy() {
     createInputField({
         cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
         paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        labelTitle: "Allowed Actors Attribute",
+        name: "registeredServiceOAuthTokenExchangePolicyAllowedActorsAttribute",
+        paramName: "tokenExchangePolicy.allowedActorsAttribute",
+        required: false,
+        containerId: "editServiceWizardMenuItemOAuthOidcTokenExchangePolicy",
+        title: "Define the name of the user attribute that lists who may act for that user. An actor token is accepted only when its subject equals one of the values of that attribute of the user the subject token names; a user without the attribute has no one acting for them."
+    });
+
+    createInputField({
+        cssClasses: "hide DefaultRegisteredServiceOAuthTokenExchangePolicy",
+        paramType: "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
         labelTitle: "Maximum Time to Live",
         name: "registeredServiceOAuthTokenExchangePolicyMaxTimeToLive",
         paramName: "tokenExchangePolicy.maxTimeToLive",

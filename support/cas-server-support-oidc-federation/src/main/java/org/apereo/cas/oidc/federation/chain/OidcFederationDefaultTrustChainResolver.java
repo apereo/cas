@@ -4,6 +4,7 @@ import module java.base;
 import org.apereo.cas.configuration.model.support.oidc.federation.OidcFederationProperties;
 import org.apereo.cas.configuration.model.support.oidc.federation.OidcFederationRole;
 import org.apereo.cas.configuration.model.support.oidc.federation.OidcFederationTrustAnchorProperties;
+import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.federation.trustmark.OidcFederationTrustMarkValidator;
 import org.apereo.cas.oidc.web.controllers.dynareg.OidcClientRegistrationUtils;
 import org.apereo.cas.services.DefaultRegisteredServiceContact;
@@ -304,7 +305,9 @@ public class OidcFederationDefaultTrustChainResolver implements OidcFederationTr
      * as a comma-separated list, so one that contains a comma is left out: it would otherwise be split into URIs that
      * the metadata policies of the chain never saw. Keys published at a {@code jwks_uri} must be served over
      * {@code https}, so that a relying party cannot have CAS read keys from local files or other schemes. A relying party
-     * that asks for pairwise subject identifiers must have a sector of its own, as {@link #hasVerifiedSector} tells.
+     * that asks for pairwise subject identifiers must have a sector of its own, as {@link #hasVerifiedSector} tells. The
+     * scopes that register or configure clients are never given to it, whatever its metadata asks for, as they are not to
+     * clients registered dynamically.
      *
      * @param entityId       the entity id
      * @param rpMetadata     the resolved relying party metadata
@@ -345,7 +348,9 @@ public class OidcFederationDefaultTrustChainResolver implements OidcFederationTr
         registeredService.setDescription(rpMetadata.getOrganizationName());
         registeredService.setClientId(entityId.toClientID().getValue());
 
-        registeredService.setScopes(new HashSet<>(rpMetadata.getScope().toStringList()));
+        val scopes = new HashSet<>(rpMetadata.getScope().toStringList());
+        scopes.removeAll(List.of(OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+        registeredService.setScopes(scopes);
         registeredService.setApplicationType(Objects.requireNonNullElse(rpMetadata.getApplicationType(), ApplicationType.WEB).toString());
         val subjectType = rpMetadata.getSubjectType();
         if (subjectType != null) {

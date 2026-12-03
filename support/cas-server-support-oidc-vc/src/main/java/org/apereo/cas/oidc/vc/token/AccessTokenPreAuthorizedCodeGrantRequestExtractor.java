@@ -90,7 +90,7 @@ public class AccessTokenPreAuthorizedCodeGrantRequestExtractor<T extends OAuth20
 
         val tokenRequestContext = AccessTokenRequestContext
             .builder()
-            .scopes(scopes)
+            .scopes(OAuth20Utils.withoutUnregisteredClientRegistrationScopes(Objects.requireNonNull(registeredService), scopes))
             .resources(requestParameterResolver.resolveRequestedResources(request))
             .grantType(getGrantType())
             .registeredService(registeredService)

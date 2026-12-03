@@ -85,7 +85,8 @@ class OidcAccessTokenJwtBearerGrantRequestExtractorTests {
         @Test
         void verifyAssertion() throws Throwable {
             request.setParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.JWT_BEARER.getType());
-            request.setParameter(OAuth20Constants.SCOPE, OidcConstants.StandardScopes.OPENID.getScope());
+            request.setParameter(OAuth20Constants.SCOPE, String.join(" ", OidcConstants.StandardScopes.OPENID.getScope(),
+                OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE));
 
             val claims = JWTClaimsSet.parse(Map.of(
                 OAuth20Constants.CLAIM_EXP, LocalDateTime.now(Clock.systemUTC()).plusDays(1).toEpochSecond(ZoneOffset.UTC),
@@ -111,6 +112,7 @@ class OidcAccessTokenJwtBearerGrantRequestExtractorTests {
             assertNotNull(tokenRequestContext.getAuthentication());
             assertEquals(staleProfile.getId(), tokenRequestContext.getUserProfile().getId());
             assertEquals("thumbprint", tokenRequestContext.getDpopConfirmation());
+            assertEquals(Set.of(OidcConstants.StandardScopes.OPENID.getScope()), tokenRequestContext.getScopes());
         }
     }
 

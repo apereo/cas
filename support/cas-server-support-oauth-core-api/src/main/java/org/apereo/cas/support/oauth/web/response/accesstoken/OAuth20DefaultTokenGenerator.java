@@ -672,9 +672,10 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
     }
 
     /**
-     * Determine the actor of the exchanged token (RFC 8693, section 4.1). A new actor becomes the current actor, and the
-     * actor of the subject token, if any, is kept nested under it as the prior actor; without a new actor, the actor of
-     * the subject token is kept, so that a delegated token never turns into a plain token for its subject.
+     * Determine the actor of the exchanged token (RFC 8693, section 4.1). A new actor becomes the current actor, named by
+     * the subject of the actor token and the client the actor token was issued to ({@code client_id}), and the actor of
+     * the subject token, if any, is kept nested under it as the prior actor; without a new actor, the actor of the
+     * subject token is kept, so that a delegated token never turns into a plain token for its subject.
      *
      * @param subjectToken        the subject token
      * @param tokenRequestContext the token request context
@@ -688,8 +689,13 @@ public class OAuth20DefaultTokenGenerator implements OAuth20TokenGenerator {
         if (tokenRequestContext.getActorToken() == null) {
             return priorActor;
         }
+        val actorToken = tokenRequestContext.getActorToken();
         val actor = new LinkedHashMap<String, Object>();
-        actor.put(OAuth20Constants.CLAIM_SUB, tokenRequestContext.getActorToken().getPrincipal().getId());
+        actor.put(OAuth20Constants.CLAIM_SUB, actorToken.getPrincipal().getId());
+        CollectionUtils.firstElement(actorToken.getAttributes().get(OAuth20Constants.CLIENT_ID))
+            .map(Object::toString)
+            .filter(StringUtils::isNotBlank)
+            .ifPresent(clientId -> actor.put(OAuth20Constants.CLIENT_ID, clientId));
         priorActor.ifPresent(prior -> actor.put(OAuth20Constants.CLAIM_ACT, prior));
         return Optional.of(actor);
     }

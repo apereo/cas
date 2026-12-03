@@ -65,6 +65,8 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
 
     private boolean allowRefreshTokenSubject;
 
+    private @Nullable String allowedActorsAttribute;
+
     @DurationCapable
     private @Nullable String maxTimeToLive;
 
@@ -110,7 +112,33 @@ public class DefaultRegisteredServiceOAuthTokenExchangePolicy implements Registe
                 return actorAttributeValues != null && requiredAttributeValues.stream()
                     .allMatch(pattern -> actorAttributeValues.stream().anyMatch(value -> matches(pattern, Objects.toString(value, null))));
             });
-        return actorTokenTypeAllowed && actorTokenAllowed;
+        return actorTokenTypeAllowed && actorTokenAllowed && isActorAllowedForSubject(subject, actor);
+    }
+
+    /**
+     * Whether the actor may act for the user the subject token names. When {@link #allowedActorsAttribute} is defined,
+     * that principal attribute of the subject, as the subject token carries it, lists who may act for that user, and the
+     * subject of the actor token must equal one of its values; a subject without the attribute has no one acting for it.
+     * Authentication attributes are not consulted: some of them come from the request, such as the claims a client asks
+     * for, so a client could otherwise name its own actors. Without the attribute name, any actor the rest of the policy
+     * accepts may act for any user.
+     *
+     * @param subject the authentication of the subject token
+     * @param actor   the authentication of the actor token
+     * @return true/false
+     */
+    private boolean isActorAllowedForSubject(final Authentication subject, final Authentication actor) {
+        if (StringUtils.isBlank(allowedActorsAttribute)) {
+            return true;
+        }
+        val allowedActors = Objects.requireNonNullElseGet(subject.getPrincipal().getAttributes().get(allowedActorsAttribute), List::of);
+        val actorId = actor.getPrincipal().getId();
+        val allowed = allowedActors.stream().anyMatch(value -> Objects.equals(Objects.toString(value, null), actorId));
+        if (!allowed) {
+            LOGGER.warn("Actor [{}] is not listed by attribute [{}] of subject [{}] as allowed to act for it",
+                actorId, allowedActorsAttribute, subject.getPrincipal().getId());
+        }
+        return allowed;
     }
 
     /**

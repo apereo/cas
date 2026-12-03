@@ -179,6 +179,16 @@ public interface OAuth20Constants {
     String SCOPE = "scope";
 
     /**
+     * The scope of a token that registers clients, as the initial access token of OpenID Connect dynamic registration.
+     */
+    String CLIENT_REGISTRATION_SCOPE = "client_registration_scope";
+
+    /**
+     * The scope of a token that reads or changes the configuration of a client, as its registration access token.
+     */
+    String CLIENT_CONFIGURATION_SCOPE = "client_configuration_scope";
+
+    /**
      * The code.
      */
     String CODE = "code";

@@ -2,6 +2,7 @@ package org.apereo.cas.support.oauth.web.response.accesstoken.ext;
 
 import module java.base;
 import org.apereo.cas.authentication.Authentication;
+import org.apereo.cas.authentication.DefaultAuthenticationBuilder;
 import org.apereo.cas.authentication.principal.Service;
 import org.apereo.cas.support.oauth.OAuth20Constants;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
@@ -232,7 +233,8 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
 
     /**
      * Build the actor authentication. An access token, as its identifier or as the JWT CAS issued for it, acts with the
-     * authentication it was issued for; see {@link OAuth20Utils#resolveAccessToken}.
+     * authentication it was issued for, along with the client it was issued to, which the actor claim names; see
+     * {@link OAuth20Utils#resolveAccessToken}.
      *
      * @param request        the request
      * @param response       the response
@@ -247,9 +249,13 @@ public class AccessTokenTokenExchangeGrantRequestExtractor<T extends OAuth20Conf
             throws Throwable {
         val configurationContext = getConfigurationContext().getObject();
         return switch (actorTokenType) {
-            case ACCESS_TOKEN, JWT -> Objects.requireNonNull(OAuth20TokenExchangeResolution.of(request)
-                .accessToken(configurationContext.getTicketRegistry(), configurationContext.getAccessTokenJwtBuilder(), actorToken)
-                .getAuthentication());
+            case ACCESS_TOKEN, JWT -> {
+                val accessToken = OAuth20TokenExchangeResolution.of(request)
+                    .accessToken(configurationContext.getTicketRegistry(), configurationContext.getAccessTokenJwtBuilder(), actorToken);
+                yield DefaultAuthenticationBuilder.newInstance(Objects.requireNonNull(accessToken.getAuthentication()))
+                    .addAttribute(OAuth20Constants.CLIENT_ID, accessToken.getClientId())
+                    .build();
+            }
             default -> throw new IllegalArgumentException("Actor token type %s is not supported".formatted(actorTokenType));
         };
     }
