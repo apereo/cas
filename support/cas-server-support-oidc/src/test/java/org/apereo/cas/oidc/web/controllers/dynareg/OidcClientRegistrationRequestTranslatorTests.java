@@ -1,6 +1,7 @@
 package org.apereo.cas.oidc.web.controllers.dynareg;
 
 import org.apereo.cas.oidc.AbstractOidcTests;
+import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.dynareg.OidcClientRegistrationRequest;
 import lombok.val;
 import org.junit.jupiter.api.Nested;
@@ -46,6 +47,16 @@ class OidcClientRegistrationRequestTranslatorTests {
             registrationRequest.setPolicyUri("https://github.com/apereo.can");
             assertThrows(IllegalArgumentException.class,
                 () -> oidcClientRegistrationRequestTranslator.translate(registrationRequest, Optional.empty()));
+        }
+
+        @Test
+        void verifyRegistrationScopesAreNotGranted() throws Throwable {
+            val registrationRequest = new OidcClientRegistrationRequest();
+            registrationRequest.setRedirectUris(List.of("https://apereo.github.io"));
+            val registeredService = oidcClientRegistrationRequestTranslator.translate(registrationRequest, Optional.empty());
+            assertTrue(registeredService.getScopes().contains(OidcConstants.StandardScopes.OPENID.getScope()));
+            assertFalse(registeredService.getScopes().contains(OidcConstants.CLIENT_REGISTRATION_SCOPE));
+            assertFalse(registeredService.getScopes().contains(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
         }
     }
 }

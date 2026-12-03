@@ -19,6 +19,7 @@ import org.springframework.test.context.TestPropertySource;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -112,6 +113,21 @@ class OidcServiceRegistryListenerTests extends AbstractOidcTests {
         val policy = service.getAttributeReleasePolicy();
         assertFalse(policy instanceof RegisteredServiceChainingAttributeReleasePolicy);
         assertInstanceOf(ReturnAllAttributeReleasePolicy.class, policy);
+    }
+
+    @Test
+    void verifyRegistrationScopesAreRemovedFromRegisteredClients() {
+        val scopes = Set.of(OidcConstants.StandardScopes.OPENID.getScope(),
+            OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE);
+        val defined = getOidcRegisteredService();
+        defined.setScopes(scopes);
+        assertEquals(scopes, ((OidcRegisteredService) oidcServiceRegistryListener.postLoad(defined)).getScopes());
+
+        val registered = getOidcRegisteredService();
+        registered.markAsDynamicallyRegistered();
+        registered.setScopes(scopes);
+        assertEquals(Set.of(OidcConstants.StandardScopes.OPENID.getScope()),
+            ((OidcRegisteredService) oidcServiceRegistryListener.postLoad(registered)).getScopes());
     }
 
     @Test
