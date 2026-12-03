@@ -11,6 +11,7 @@ import org.apereo.cas.logout.slo.SingleLogoutRequestExecutor;
 import org.apereo.cas.pac4j.client.DelegatedIdentityProviderFactory;
 import org.apereo.cas.pac4j.client.DelegatedIdentityProviders;
 import org.apereo.cas.support.pac4j.authentication.clients.ConfigurableDelegatedClientBuilder;
+import org.apereo.cas.support.pac4j.authentication.clients.DelegatedClientResourceCleaner;
 import org.apereo.cas.support.pac4j.authentication.clients.DelegatedClientSessionManager;
 import org.apereo.cas.support.pac4j.authentication.clients.DelegatedClientsEndpointContributor;
 import org.apereo.cas.support.saml.OpenSamlConfigBean;
@@ -34,6 +35,7 @@ import org.apereo.cas.web.saml2.DelegatedClientSaml2Builder;
 import org.apereo.cas.web.saml2.DelegatedClientSaml2SessionManager;
 import org.apereo.cas.web.saml2.DelegatedClientsSaml2EndpointContributor;
 import org.apereo.cas.web.saml2.DelegatedSaml2ClientMetadataController;
+import org.apereo.cas.web.saml2.Saml2DelegatedClientResourceCleaner;
 import org.apache.commons.lang3.Strings;
 import org.jspecify.annotations.NonNull;
 import org.pac4j.core.context.session.SessionStore;
@@ -61,6 +63,12 @@ import org.springframework.webflow.execution.Action;
 @Configuration(value = "DelegatedAuthenticationSaml2Configuration", proxyBeanMethods = false)
 @EnableConfigurationProperties(CasConfigurationProperties.class)
 class DelegatedAuthenticationSaml2Configuration {
+
+    @ConditionalOnMissingBean(name = "saml2DelegatedClientResourceCleaner")
+    @Bean
+    public DelegatedClientResourceCleaner saml2DelegatedClientResourceCleaner() {
+        return new Saml2DelegatedClientResourceCleaner();
+    }
 
     @Configuration(value = "DelegatedAuthenticationSAMLWebConfiguration", proxyBeanMethods = false)
     static class DelegatedAuthenticationSAMLWebConfiguration {
