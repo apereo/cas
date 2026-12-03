@@ -126,7 +126,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run Renovate
-        uses: renovatebot/github-action@v48.0.0
+        uses: renovatebot/github-action@v48.0.1
         with:
           token: ${{ secrets.RENOVATE_TOKEN }}
           configurationFile: .github/renovate.json
