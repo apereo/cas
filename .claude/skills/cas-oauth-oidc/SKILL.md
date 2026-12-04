@@ -88,6 +88,14 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   `verifyDeviceSecret` checks `isActorTokenTypeAllowed`, the `ds_hash` (`MessageDigest.isEqual`) and the session, and
   the exchange has no `act`. The OIDC validator's `ensureConsentIsNotRequired` answers `interaction_required`
   (`OAuth20InteractionRequiredException`, mapped by the token endpoint) unless the approval prompt is bypassed.
+- Native SSO device secrets (draft 07, sections 3.2 and 3.4.3): `OidcIdTokenGeneratorService.determineDeviceSecret`
+  issues them for the code and refresh grants with `device_sso`. A refresh request's `device_secret` (read by
+  `AccessTokenRefreshTokenGrantRequestExtractor`, carried by `AccessTokenRequestContext`, the response result and
+  `IdTokenGenerationContext`) is kept when valid: the refreshed ID token gets its `ds_hash` and `sid_ref` and the
+  response no `device_secret`. A missing or invalid one gets a new secret with an ID token bound to it; never rotate a
+  valid one. Validity is a `TransientSessionTicket` record keyed by a digest of the secret itself (never by `ds_hash`,
+  which ID tokens disclose) and naming the TGT, expiring with the TGT; stateless TGTs get no record, so each refresh
+  there issues a new secret.
 - Token exchange resolves each token, application, ID token and native SSO session once per request through
   `OAuth20TokenExchangeResolution` (oauth-core-api): the validator `begin`s it, the extractor reads through it and `end`s
   it in a `finally`, keyed by what the request presented (`accessToken`, `registeredService`, `resolve(kind, key, ...)`;

@@ -119,6 +119,13 @@ public class AccessTokenRequestContext implements Serializable {
 
     private final String cibaRequestId;
 
+    /**
+     * The device secret of native SSO a refresh token request presents, if any.
+     */
+    @ToString.Exclude
+    @JsonIgnore
+    private final String deviceSecret;
+
     private final String authorizationDetails;
 
     private final String issuerState;

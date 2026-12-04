@@ -207,9 +207,11 @@ async function verifyTokenExchangeNativeSso() {
             assert(res.data.access_token !== undefined);
             assert(res.data.id_token !== undefined);
             assert(res.data.device_secret !== undefined);
+            assert(res.data.refresh_token !== undefined);
             return {
                 id_token: res.data.id_token,
                 access_token: res.data.access_token,
+                refresh_token: res.data.refresh_token,
                 device_secret: res.data.device_secret
             };
         }, (error) => {
@@ -225,7 +227,37 @@ async function verifyTokenExchangeNativeSso() {
         assert(decoded.gender === undefined);
         assert(decoded.email === "casuser@apereo.org");
 
-        await cas.log("Exchanging ID token for access token...");
+        await cas.log("Refreshing with the device secret keeps it, and the refreshed ID token carries its hash...");
+        const refreshed = await cas.doPost(`${baseTokenUrl}?grant_type=refresh_token&refresh_token=${tokens.refresh_token}&device_secret=${tokens.device_secret}`, "", {
+            "Content-Type": "application/json",
+            "Authorization": `Basic ${btoa("client:secret")}`
+        }, (res) => {
+            assert(res.data.id_token !== undefined);
+            assert(res.data.device_secret === undefined);
+            return {
+                id_token: res.data.id_token,
+                refresh_token: res.data.refresh_token
+            };
+        }, (error) => {
+            throw `Operation failed to refresh the access token: ${error}`;
+        });
+        const refreshedIdToken = await cas.decodeJwt(refreshed.id_token);
+        assert(refreshedIdToken.ds_hash === decoded.ds_hash);
+        assert(refreshedIdToken.sid_ref !== undefined);
+
+        await cas.log("Refreshing without the device secret issues a new one...");
+        const reissued = await cas.doPost(`${baseTokenUrl}?grant_type=refresh_token&refresh_token=${refreshed.refresh_token ?? tokens.refresh_token}`, "", {
+            "Content-Type": "application/json",
+            "Authorization": `Basic ${btoa("client:secret")}`
+        }, (res) => res.data, (error) => {
+            throw `Operation failed to refresh the access token: ${error}`;
+        });
+        assert(reissued.device_secret !== undefined);
+        assert(reissued.device_secret !== tokens.device_secret);
+        const reissuedIdToken = await cas.decodeJwt(reissued.id_token);
+        assert(reissuedIdToken.ds_hash !== decoded.ds_hash);
+
+        await cas.log("Exchanging the refreshed ID token for access token...");
 
         const grantType = "urn:ietf:params:oauth:grant-type:token-exchange";
         const subjectTokenType = "urn:ietf:params:oauth:token-type:id_token";
@@ -250,7 +282,7 @@ async function verifyTokenExchangeNativeSso() {
         params += `&scope=${encodeURIComponent("openid profile email")}`;
         params += `&audience=${encodeURIComponent("https://localhost:8443/cas/oidc")}`;
         params += `&resource=${encodeURIComponent("https://localhost:9859/anything/backend")}`;
-        params += `&subject_token=${tokens.id_token}`;
+        params += `&subject_token=${refreshed.id_token}`;
         params += `&subject_token_type=${encodeURIComponent(subjectTokenType)}`;
         params += `&actor_token=${tokens.device_secret}`;
         params += `&actor_token_type=${encodeURIComponent(actorTokenType)}`;
@@ -292,7 +324,7 @@ async function verifyTokenExchangeNativeSso() {
         params = `grant_type=${encodeURIComponent(grantType)}`;
         params += `&scope=${encodeURIComponent("openid profile address phone")}`;
         params += `&resource=${encodeURIComponent("https://localhost:9859/anything/backend")}`;
-        params += `&subject_token=${tokens.id_token}`;
+        params += `&subject_token=${refreshed.id_token}`;
         params += `&subject_token_type=${encodeURIComponent(subjectTokenType)}`;
         params += `&actor_token=${tokens.device_secret}`;
         params += `&actor_token_type=${encodeURIComponent(actorTokenType)}`;

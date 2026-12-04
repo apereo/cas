@@ -308,6 +308,66 @@ class OidcAccessTokenEndpointControllerTests {
         }
 
         @Test
+        void verifyRefreshKeepsValidDeviceSecret() throws Throwable {
+            val registeredService = getOidcRegisteredService(UUID.randomUUID().toString());
+            registeredService.setEncryptIdToken(false);
+            registeredService.setSupportedGrantTypes(Set.of(OAuth20GrantTypes.TOKEN_EXCHANGE.getType()));
+            registeredService.setBypassApprovalPrompt(true);
+            registeredService.setJwtAccessToken(false);
+            servicesManager.save(registeredService);
+
+            val accessToken = getAccessToken(registeredService.getClientId(), Set.of(
+                OidcConstants.StandardScopes.OPENID.getScope(), OidcConstants.StandardScopes.DEVICE_SSO.getScope()));
+            ticketRegistry.addTicket(accessToken.getTicketGrantingTicket());
+            ticketRegistry.addTicket(accessToken);
+            val idTokenContext = IdTokenGenerationContext.builder()
+                .accessToken(accessToken)
+                .userProfile(new DefaultOAuth20UserProfile("casuser"))
+                .responseType(OAuth20ResponseTypes.CODE)
+                .grantType(OAuth20GrantTypes.AUTHORIZATION_CODE)
+                .registeredService(registeredService)
+                .build();
+            val codeIdToken = oidcIdTokenGenerator.generate(idTokenContext);
+            val deviceSecret = codeIdToken.deviceSecret();
+            assertFalse(deviceSecret.isBlank());
+
+            val refreshContext = idTokenContext.withGrantType(OAuth20GrantTypes.REFRESH_TOKEN).withResponseType(OAuth20ResponseTypes.NONE);
+            val refreshedIdToken = oidcIdTokenGenerator.generate(refreshContext.withDeviceSecret(deviceSecret));
+            assertTrue(refreshedIdToken.deviceSecret().isBlank());
+            assertEquals(codeIdToken.claims().getStringClaimValue(OidcConstants.DS_HASH),
+                refreshedIdToken.claims().getStringClaimValue(OidcConstants.DS_HASH));
+            assertTrue(refreshedIdToken.claims().hasClaim(OidcConstants.CLAIM_SESSION_REF));
+
+            val otherAccessToken = getAccessToken(registeredService.getClientId(), Set.of(
+                OidcConstants.StandardScopes.OPENID.getScope(), OidcConstants.StandardScopes.DEVICE_SSO.getScope()));
+            ticketRegistry.addTicket(otherAccessToken.getTicketGrantingTicket());
+            val otherSessionDeviceSecret = oidcIdTokenGenerator.generate(idTokenContext.withAccessToken(otherAccessToken)).deviceSecret();
+            assertFalse(otherSessionDeviceSecret.isBlank());
+
+            for (val presented : Arrays.asList(otherSessionDeviceSecret, "ODS-" + UUID.randomUUID(), null)) {
+                val reissued = oidcIdTokenGenerator.generate(refreshContext.withDeviceSecret(presented));
+                assertFalse(reissued.deviceSecret().isBlank());
+                assertNotEquals(deviceSecret, reissued.deviceSecret());
+                assertNotEquals(codeIdToken.claims().getStringClaimValue(OidcConstants.DS_HASH),
+                    reissued.claims().getStringClaimValue(OidcConstants.DS_HASH));
+            }
+
+            mvc.perform(post("/cas/" + OidcConstants.BASE_OIDC_URL + '/' + OidcConstants.TOKEN_URL)
+                    .secure(true)
+                    .param(OAuth20Constants.CLIENT_ID, registeredService.getClientId())
+                    .param(OAuth20Constants.CLIENT_SECRET, registeredService.getClientSecrets().getFirst().getValue())
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN, refreshedIdToken.token())
+                    .queryParam(OAuth20Constants.SUBJECT_TOKEN_TYPE, OAuth20TokenExchangeTypes.ID_TOKEN.getType())
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN, deviceSecret)
+                    .queryParam(OAuth20Constants.ACTOR_TOKEN_TYPE, OAuth20TokenExchangeTypes.DEVICE_SECRET.getType())
+                    .queryParam(OAuth20Constants.AUDIENCE, oidcIssuerService.determineIssuer(Optional.empty()))
+                    .queryParam(OAuth20Constants.SCOPE, OidcConstants.StandardScopes.OPENID.getScope())
+                    .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.TOKEN_EXCHANGE.getType()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.access_token").exists());
+        }
+
+        @Test
         void verifyRefreshTokenUpdatesTicketGrantingTicket() throws Throwable {
             val registeredService = getOidcRegisteredService(UUID.randomUUID().toString());
             registeredService.setSupportedGrantTypes(Set.of(OAuth20GrantTypes.REFRESH_TOKEN.getType(), OAuth20GrantTypes.AUTHORIZATION_CODE.getType()));

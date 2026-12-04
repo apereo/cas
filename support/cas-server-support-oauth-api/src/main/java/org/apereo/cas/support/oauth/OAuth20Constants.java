@@ -68,6 +68,12 @@ public interface OAuth20Constants {
     String DEVICE_CODE = "device_code";
 
     /**
+     * The device secret of native SSO (OpenID Connect Native SSO for Mobile Apps 1.0), which a client presents with
+     * refresh token requests.
+     */
+    String DEVICE_SECRET = "device_secret";
+
+    /**
      * Device code flow refresh interval.
      */
     String DEVICE_INTERVAL = "interval";

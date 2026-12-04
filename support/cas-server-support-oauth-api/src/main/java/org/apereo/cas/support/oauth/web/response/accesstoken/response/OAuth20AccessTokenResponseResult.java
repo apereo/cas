@@ -58,6 +58,12 @@ public class OAuth20AccessTokenResponseResult implements Serializable, Auditable
     private final String cibaRequestId;
 
     private final String preAuthorizationCode;
+
+    /**
+     * The device secret of native SSO the refresh token request presented, if any.
+     */
+    @JsonIgnore
+    private final String deviceSecret;
     
     @Override
     @JsonIgnore

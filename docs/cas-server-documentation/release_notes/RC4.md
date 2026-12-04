@@ -756,6 +756,12 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   native SSO must bypass the approval prompt. The `device-secret` token type no longer needs to be listed in
   `allowedTokenTypes`, which only governs the requested token type. Validating the request no longer looks up the
   application of the ID token twice.
+- {: .fixed data-area="oidc"} [Native SSO](../authentication/OIDC-Authentication-NativeSSO-MobileApps.html#refresh-tokens)
+  device secrets survive refresh tokens. A refresh request may send its `device_secret`, as the specification asks: a
+  valid one is kept and the refreshed ID token is bound to it, and a missing or invalid one is replaced by a new device
+  secret with an ID token bound to it. Refreshed ID tokens used to carry neither `ds_hash` nor `sid_ref`, so they could
+  not be used for native SSO, and the response carried no device secret either. A device secret is valid while its single
+  sign-on session is; with the stateless ticket registry, every refresh issues a new one.
 - {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) honors every
   `resource` and `audience` parameter the request repeats, as RFC 8693 allows: each is checked against the application
   and its token exchange policy, and the exchanged token is issued for all of them. Only the first of each used to be

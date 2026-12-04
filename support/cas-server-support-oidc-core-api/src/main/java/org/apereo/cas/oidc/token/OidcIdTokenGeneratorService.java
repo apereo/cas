@@ -25,7 +25,12 @@ import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
 import org.apereo.cas.support.oauth.web.response.accesstoken.OAuth20TokenHashGenerator;
 import org.apereo.cas.support.oauth.web.response.accesstoken.response.OAuth20JwtAccessTokenEncoder;
 import org.apereo.cas.ticket.AuthenticationAwareTicket;
+import org.apereo.cas.ticket.ExpirationPolicy;
+import org.apereo.cas.ticket.Ticket;
+import org.apereo.cas.ticket.TransientSessionTicket;
+import org.apereo.cas.ticket.TransientSessionTicketFactory;
 import org.apereo.cas.ticket.accesstoken.OAuth20AccessToken;
+import org.apereo.cas.ticket.expiration.FixedInstantExpirationPolicy;
 import org.apereo.cas.ticket.idtoken.BaseIdTokenGeneratorService;
 import org.apereo.cas.ticket.idtoken.IdTokenGenerationContext;
 import org.apereo.cas.ticket.idtoken.OidcIdToken;
@@ -68,6 +73,10 @@ public class OidcIdTokenGeneratorService extends BaseIdTokenGeneratorService<Oid
         OidcConstants.AMR
     );
     
+    private static final String DEVICE_SECRET_RECORD = "DEVICE_SECRET";
+
+    private static final String DEVICE_SECRET_SESSION = "deviceSecretSession";
+
     public OidcIdTokenGeneratorService(final ObjectProvider<OidcConfigurationContext> configurationContext) {
         super(configurationContext);
     }
@@ -97,22 +106,92 @@ public class OidcIdTokenGeneratorService extends BaseIdTokenGeneratorService<Oid
         }
 
         val claims = buildJwtClaims(context);
-        var deviceSecret = StringUtils.EMPTY;
-        if (context.getGrantType() == OAuth20GrantTypes.AUTHORIZATION_CODE
-            && context.getAccessToken().getScopes().contains(OidcConstants.StandardScopes.DEVICE_SSO.getScope())
-            && getConfigurationContext().getDiscoverySettings().isNativeSsoSupported()) {
-            deviceSecret = getConfigurationContext().getDeviceSecretGenerator().generate();
-            claims.setStringClaim(OidcConstants.DS_HASH, getConfigurationContext().getDeviceSecretGenerator().hash(deviceSecret));
-            if (context.getAccessToken().getTicketGrantingTicket() != null) {
-                val encoded = (byte[]) getConfigurationContext().getTicketRegistry().getCipherExecutor()
-                    .encode(context.getAccessToken().getTicketGrantingTicket().getId().getBytes(StandardCharsets.UTF_8));
-                val sessionId = EncodingUtils.encodeUrlSafeBase64(encoded);
-                claims.setStringClaim(OidcConstants.CLAIM_SESSION_REF, sessionId);
-            }
-        }
-
+        val deviceSecret = determineDeviceSecret(context, claims);
         val finalIdToken = encodeAndFinalizeToken(claims, context);
         return new OidcIdToken(finalIdToken, claims, deviceSecret);
+    }
+
+    /**
+     * Determine the device secret of native SSO (OpenID Connect Native SSO for Mobile Apps 1.0, section 3.4) for an ID
+     * token issued by the authorization code or the refresh token grant with the {@code device_sso} scope, and add its
+     * hash ({@code ds_hash}) and the session reference ({@code sid_ref}) to the ID token. With the refresh token grant, a
+     * device secret the request presents that is still valid, one CAS issued for the single sign-on session of the
+     * access token, is kept: it is not issued again, since rotating a valid device secret is not recommended (section
+     * 3.4.3). Otherwise a new device secret is issued and recorded with its session, so that a later refresh can keep it.
+     *
+     * @param context the ID token generation context
+     * @param claims  the ID token claims
+     * @return the device secret to return with the ID token, or an empty value when none is issued
+     * @throws Throwable the throwable
+     */
+    protected String determineDeviceSecret(final IdTokenGenerationContext context, final JwtClaims claims) throws Throwable {
+        val grantType = context.getGrantType();
+        if ((grantType != OAuth20GrantTypes.AUTHORIZATION_CODE && grantType != OAuth20GrantTypes.REFRESH_TOKEN)
+            || !context.getAccessToken().getScopes().contains(OidcConstants.StandardScopes.DEVICE_SSO.getScope())
+            || !getConfigurationContext().getDiscoverySettings().isNativeSsoSupported()) {
+            return StringUtils.EMPTY;
+        }
+        val deviceSecretGenerator = getConfigurationContext().getDeviceSecretGenerator();
+        val ticketGrantingTicket = context.getAccessToken().getTicketGrantingTicket();
+        val presentedDeviceSecret = grantType == OAuth20GrantTypes.REFRESH_TOKEN ? context.getDeviceSecret() : null;
+        val keepPresentedDeviceSecret = StringUtils.isNotBlank(presentedDeviceSecret)
+            && isDeviceSecretValid(presentedDeviceSecret, ticketGrantingTicket);
+        val deviceSecret = keepPresentedDeviceSecret ? presentedDeviceSecret : deviceSecretGenerator.generate();
+        claims.setStringClaim(OidcConstants.DS_HASH, deviceSecretGenerator.hash(deviceSecret));
+        if (ticketGrantingTicket != null) {
+            val encoded = (byte[]) getConfigurationContext().getTicketRegistry().getCipherExecutor()
+                .encode(ticketGrantingTicket.getId().getBytes(StandardCharsets.UTF_8));
+            claims.setStringClaim(OidcConstants.CLAIM_SESSION_REF, EncodingUtils.encodeUrlSafeBase64(encoded));
+            if (!keepPresentedDeviceSecret) {
+                recordDeviceSecret(deviceSecret, ticketGrantingTicket);
+            }
+        }
+        return keepPresentedDeviceSecret ? StringUtils.EMPTY : deviceSecret;
+    }
+
+    /**
+     * Whether a device secret was issued by CAS for the single sign-on session and that session is still valid. The
+     * record that names its session is kept by the ticket registry; a stateless ticket registry keeps none, so no device
+     * secret is found valid there and each refresh issues a new one.
+     *
+     * @param deviceSecret         the device secret
+     * @param ticketGrantingTicket the single sign-on session of the access token
+     * @return true/false
+     */
+    protected boolean isDeviceSecretValid(final String deviceSecret, @Nullable final Ticket ticketGrantingTicket) {
+        if (ticketGrantingTicket == null || ticketGrantingTicket.isStateless() || ticketGrantingTicket.isExpired()) {
+            return false;
+        }
+        val deviceSecretRecord = getConfigurationContext().getTicketRegistry().getTicket(getDeviceSecretTicketId(deviceSecret));
+        return deviceSecretRecord instanceof final TransientSessionTicket transientSessionTicket
+            && !transientSessionTicket.isExpired()
+            && Objects.equals(transientSessionTicket.getProperty(DEVICE_SECRET_SESSION, String.class), ticketGrantingTicket.getId());
+    }
+
+    /**
+     * Record the device secret with the single sign-on session it was issued for, until that session expires. The record
+     * is keyed by a digest of the device secret, not by its {@code ds_hash}, which ID tokens disclose, so it cannot be
+     * found without the device secret. The record names no service, so it is never counted among the tickets of an
+     * application. A stateless session records nothing.
+     *
+     * @param deviceSecret         the device secret
+     * @param ticketGrantingTicket the single sign-on session
+     * @throws Throwable the throwable
+     */
+    protected void recordDeviceSecret(final String deviceSecret, final Ticket ticketGrantingTicket) throws Throwable {
+        if (ticketGrantingTicket.isStateless()) {
+            return;
+        }
+        val properties = new HashMap<String, Serializable>();
+        properties.put(DEVICE_SECRET_SESSION, ticketGrantingTicket.getId());
+        FunctionUtils.doIfNotNull(ticketGrantingTicket.getExpirationPolicy().toMaximumExpirationTime(ticketGrantingTicket),
+            expiration -> properties.put(ExpirationPolicy.class.getName(), new FixedInstantExpirationPolicy(expiration.toInstant())));
+        val factory = (TransientSessionTicketFactory) getConfigurationContext().getTicketFactory().get(TransientSessionTicket.class);
+        getConfigurationContext().getTicketRegistry().addTicket(factory.create(getDeviceSecretTicketId(deviceSecret), properties));
+    }
+
+    private static String getDeviceSecretTicketId(final String deviceSecret) {
+        return TransientSessionTicketFactory.normalizeTicketId(DigestUtils.sha256(DEVICE_SECRET_RECORD + ':' + deviceSecret));
     }
 
     @SuppressWarnings("LongFloatConversion")
