@@ -90,6 +90,9 @@ public class OAuth20Utils {
 
     private static final String X509_CERTIFICATE_REQUEST_ATTRIBUTE = "jakarta.servlet.request.X509Certificate";
 
+    private static final Set<String> CLIENT_REGISTRATION_SCOPES = Set.of(OAuth20Constants.CLIENT_REGISTRATION_SCOPE,
+        OAuth20Constants.CLIENT_CONFIGURATION_SCOPE);
+
     private static final String BASIC_AUTHORIZATION_PREFIX = "Basic ";
 
     private static final List<String> STATIC_RESOURCES = List.of(".css", ".js", ".png", ".jpg", ".ico", ".jpeg", ".bmp", ".gif");
@@ -1224,6 +1227,30 @@ public class OAuth20Utils {
             throw new OAuth20InvalidTargetException("Requested resource is invalid or not authorized for client %s"
                 .formatted(registeredService.getClientId()));
         }
+    }
+
+    /**
+     * The requested scopes without the client registration and client configuration scopes the application is not
+     * registered with. Those scopes let a token register or manage clients, so an application that asks for them
+     * without being registered with them, such as a client registered dynamically, must not be granted them, whichever
+     * endpoint or grant it uses.
+     *
+     * @param registeredService the registered service
+     * @param scopes            the requested scopes
+     * @return the scopes that may be granted
+     */
+    public static Set<String> withoutUnregisteredClientRegistrationScopes(final OAuthRegisteredService registeredService,
+                                                                          final Set<String> scopes) {
+        val withheld = scopes.stream()
+            .filter(scope -> CLIENT_REGISTRATION_SCOPES.contains(scope) && !registeredService.getScopes().contains(scope))
+            .collect(Collectors.toSet());
+        if (withheld.isEmpty()) {
+            return scopes;
+        }
+        LOGGER.warn("Application [{}] requested scopes [{}] it is not registered with; they are not granted", registeredService.getClientId(), withheld);
+        val narrowed = new LinkedHashSet<>(scopes);
+        narrowed.removeAll(withheld);
+        return narrowed;
     }
 
     /**

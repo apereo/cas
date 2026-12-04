@@ -581,9 +581,12 @@ class OidcVerifiableCredentialIssuanceTests extends AbstractOidcTests {
                 .param(OAuth20Constants.CLIENT_ID, "wallet-" + UUID.randomUUID())
                 .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.PRE_AUTHORIZED_CODE.getType())
                 .queryParam(OidcConstants.PRE_AUTHORIZED_CODE, preAuthorizedCode)
-                .queryParam(OidcConstants.TX_CODE, transaction.txCode()))
+                .queryParam(OidcConstants.TX_CODE, transaction.txCode())
+                .queryParam(OAuth20Constants.SCOPE, String.join(" ", OidcConstants.StandardScopes.OPENID.getScope(),
+                    OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$." + OAuth20Constants.ACCESS_TOKEN).exists());
+            .andExpect(jsonPath("$." + OAuth20Constants.ACCESS_TOKEN).exists())
+            .andExpect(jsonPath("$." + OAuth20Constants.SCOPE).value(OidcConstants.StandardScopes.OPENID.getScope()));
     }
 
     @Test

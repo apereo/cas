@@ -157,16 +157,20 @@ class OAuth20DefaultTokenGeneratorTests {
 
             val service = RegisteredServiceTestUtils.getService(SERVICE_URL);
             val authentication = RegisteredServiceTestUtils.getAuthentication("casuser");
+            val actorAuthentication = DefaultAuthenticationBuilder.newInstance(actorToken.getAuthentication())
+                .addAttribute(OAuth20Constants.CLIENT_ID, "actor-client")
+                .build();
             val tokenRequestContext = buildAccessTokenRequestContext(registeredService, authentication,
-                OAuth20GrantTypes.TOKEN_EXCHANGE, service, mockRequest).withActorToken(actorToken.getAuthentication());
+                OAuth20GrantTypes.TOKEN_EXCHANGE, service, mockRequest).withActorToken(actorAuthentication);
             val result = oauthTokenGenerator.generate(tokenRequestContext);
             assertNotNull(result);
             val mv = generateAccessTokenResponse(registeredService, service, result, tokenRequestContext);
             val id = mv.getModel().get(OAuth20Constants.ACCESS_TOKEN).toString();
             val claims = accessTokenJwtBuilder.unpack(Optional.of(registeredService), id);
             assertNotNull(claims);
-            val actor = claims.getJSONObjectClaim(OAuth20Constants.CLAIM_ACT).get(OAuth20Constants.CLAIM_SUB);
-            assertEquals("adminuser", actor);
+            val actor = claims.getJSONObjectClaim(OAuth20Constants.CLAIM_ACT);
+            assertEquals("adminuser", actor.get(OAuth20Constants.CLAIM_SUB));
+            assertEquals("actor-client", actor.get(OAuth20Constants.CLIENT_ID));
         }
 
         @Test

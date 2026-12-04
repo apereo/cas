@@ -1005,6 +1005,7 @@ async function verifyAdditionalPolicyTypesRoundTrip(page) {
             allowedActorClientIds: ["java.util.HashSet", ["actor-client"]],
             requireActorToken: true,
             allowRefreshTokenSubject: true,
+            allowedActorsAttribute: "delegates",
             maxTimeToLive: "PT5M",
             requiredActorTokenAttributes: {"@class": "java.util.HashMap", scope: ["java.util.ArrayList", ["admin"]]}
         }
@@ -1014,6 +1015,7 @@ async function verifyAdditionalPolicyTypesRoundTrip(page) {
     assert(JSON.stringify(exchange.allowedActorClientIds).includes("actor-client"));
     assert(exchange.requireActorToken === true);
     assert(exchange.allowRefreshTokenSubject === true);
+    assert(exchange.allowedActorsAttribute === "delegates");
     assert(exchange.maxTimeToLive === "PT5M");
     assert(JSON.stringify(exchange.allowedTokenTypes).includes("access_token"));
     assert(JSON.stringify(exchange.allowedActorTokenTypes).includes("token-type:jwt"));

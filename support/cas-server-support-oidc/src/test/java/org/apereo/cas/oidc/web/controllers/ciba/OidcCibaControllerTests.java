@@ -406,7 +406,8 @@ class OidcCibaControllerTests extends AbstractOidcTests {
                     .with(withHttpRequestProcessor())
                     .header(HttpHeaders.AUTHORIZATION, "Basic " + EncodingUtils.encodeBase64("%s:%s".formatted(registeredService.getClientId(),
                         registeredService.getClientSecrets().getFirst().getValue()).getBytes(StandardCharsets.UTF_8)))
-                    .queryParam(OAuth20Constants.SCOPE, OidcConstants.StandardScopes.OPENID.getScope())
+                    .queryParam(OAuth20Constants.SCOPE, String.join(" ", OidcConstants.StandardScopes.OPENID.getScope(),
+                        OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE))
                     .queryParam(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.CIBA.name())
                     .queryParam(OidcConstants.CLIENT_NOTIFICATION_TOKEN, UUID.randomUUID().toString())
                     .queryParam(OidcConstants.BINDING_MESSAGE, UUID.randomUUID().toString())
@@ -433,6 +434,8 @@ class OidcCibaControllerTests extends AbstractOidcTests {
             assertTrue(result.getModelAndView().getModel().containsKey("cibaRequest"));
             assertTrue(result.getModelAndView().getModel().containsKey("bindingMessage"));
             assertTrue(result.getModelAndView().getModel().containsKey("userCodeRequired"));
+            val recorded = (OidcCibaRequest) result.getModelAndView().getModel().get("cibaRequest");
+            assertEquals(Set.of(OidcConstants.StandardScopes.OPENID.getScope()), Objects.requireNonNull(recorded).getScopes());
 
             webServer.start();
 

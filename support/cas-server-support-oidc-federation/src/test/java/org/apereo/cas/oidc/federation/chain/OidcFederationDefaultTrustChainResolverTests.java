@@ -164,13 +164,15 @@ class OidcFederationDefaultTrustChainResolverTests {
             val entityId = new EntityID("https://rp.example.com");
             val expiration = Date.from(ZonedDateTime.now(Clock.systemUTC()).plusDays(1).toInstant());
             val clientMetadata = new OIDCClientMetadata();
-            clientMetadata.setScope(new Scope(OidcConstants.StandardScopes.OPENID.getScope()));
+            clientMetadata.setScope(new Scope(OidcConstants.StandardScopes.OPENID.getScope(),
+                OidcConstants.CLIENT_REGISTRATION_SCOPE, OidcConstants.CLIENT_CONFIGURATION_SCOPE));
             clientMetadata.setApplicationType(ApplicationType.WEB);
             clientMetadata.setRedirectionURI(new URI("https://rp.example.com/callback"));
 
             val defaultService = resolver.extractRegisteredService(entityId, clientMetadata, expiration);
             assertNotNull(defaultService);
             assertEquals(ClientAuthenticationMethod.PRIVATE_KEY_JWT.getValue(), defaultService.getTokenEndpointAuthenticationMethod());
+            assertEquals(Set.of(OidcConstants.StandardScopes.OPENID.getScope()), defaultService.getScopes());
 
             clientMetadata.setTokenEndpointAuthMethod(ClientAuthenticationMethod.TLS_CLIENT_AUTH);
             val tlsService = resolver.extractRegisteredService(entityId, clientMetadata, expiration);

@@ -68,6 +68,10 @@ public class SamlUtils {
 
     private static final int SAML_OBJECT_LOG_ASTERIXLINE_LENGTH = 80;
 
+    static {
+        OpenSamlConfigurationPropertiesSource.configureSystemProperties();
+    }
+
     /**
      * Gets saml object QName indicated by field {@link #DEFAULT_ELEMENT_NAME_FIELD}.
      *

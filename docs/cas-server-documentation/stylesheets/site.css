@@ -2880,10 +2880,6 @@ ul.tab-content > li:not(.active):not(.property-name):not(.property-tab):not(.cas
     text-align: left;
 }
 
-.cas-properties p {
-    text-align: left;
-}
-
 .cas-properties-toolbar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -5662,6 +5658,30 @@ li.cas-change-item[data-type-label]::before {
 #cas-docs-container .cas-release-footer li {
     margin: 0 0 .3rem;
     color: var(--docs-muted);
+}
+
+/* Prose reads as justified, hyphenated text on every page: paragraphs, list items, definitions and quotes, inside
+   notes, tabs and settings details too. The rules carry no specificity, so components that set their own alignment
+   keep it; tables, navigation, settings rows, chips and other short labels keep their natural alignment. */
+:where(#cas-docs-container) :where(p, li, dd, blockquote) {
+    text-align: justify;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+}
+
+:where(#cas-docs-container) :where(code, kbd, samp, pre, a[href^="http"]) {
+    -webkit-hyphens: manual;
+    hyphens: manual;
+}
+
+:where(#cas-docs-container) :where(table, nav, .nav, ul.tab, .dropdown-menu, .card, .home-paths, .home-quick-start,
+    .cas-module-controls, .cas-property-head, .cas-property-meta, .cas-property-hints, .cas-properties-toolbar,
+    .cas-settings-controls, .cas-settings-examples, .cas-settings-changes-summary, .cas-actuator-chips, .cas-op-row,
+    .cas-op-facts, .cas-release-stats, .cas-release-facts, .cas-release-switcher, .text-center) :where(p, li, dd, blockquote),
+:where(#cas-docs-container) :where(.cas-settings-status, .text-center, .cas-release-index-stats) {
+    text-align: inherit;
+    -webkit-hyphens: manual;
+    hyphens: manual;
 }
 
 /* Release notes pages read as justified prose throughout, the footer included; short labels such as

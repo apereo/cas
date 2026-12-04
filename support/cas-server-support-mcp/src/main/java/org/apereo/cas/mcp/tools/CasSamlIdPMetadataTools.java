@@ -2,6 +2,7 @@ package org.apereo.cas.mcp.tools;
 
 import module java.base;
 import org.apereo.cas.services.ServicesManager;
+import org.apereo.cas.support.saml.OpenSamlConfigurationPropertiesSource;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
 import org.apereo.cas.support.saml.services.idp.metadata.cache.SamlRegisteredServiceCachingMetadataResolver;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -25,7 +26,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
- * This is {@link CasSamlIdPMetadataTools}, available when the SAML2 identity provider is included in the build.
+ * This is {@link CasSamlIdPMetadataTools}, available when the SAML2 identity provider is included in the build. It reads
+ * the certificates of the metadata it resolves, so it sets the OpenSAML system properties first, as Base64 decoding needs
+ * them in place before it is first used; see {@link OpenSamlConfigurationPropertiesSource#configureSystemProperties()}.
  *
  * @author Misagh Moayyed
  * @since 8.1.0
@@ -35,6 +38,10 @@ public class CasSamlIdPMetadataTools {
     private final ServicesManager servicesManager;
 
     private final ObjectProvider<SamlRegisteredServiceCachingMetadataResolver> metadataResolver;
+
+    static {
+        OpenSamlConfigurationPropertiesSource.configureSystemProperties();
+    }
 
     /**
      * Resolve and describe the metadata of a SAML2 service provider.

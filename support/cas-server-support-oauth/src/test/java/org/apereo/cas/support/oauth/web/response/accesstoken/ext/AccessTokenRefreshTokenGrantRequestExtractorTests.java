@@ -47,6 +47,27 @@ class AccessTokenRefreshTokenGrantRequestExtractorTests extends AbstractOAuth20T
     }
 
     @Test
+    void verifyDeviceSecretExtraction() throws Throwable {
+        val service = getRegisteredService(UUID.randomUUID().toString(), UUID.randomUUID().toString(), CLIENT_SECRET);
+        servicesManager.save(service);
+
+        val refreshToken = OAuth20TestUtils.getRefreshToken(service.getServiceId(), service.getClientId());
+        when(refreshToken.getScopes()).thenReturn(Set.of("openid"));
+        ticketRegistry.addTicket(refreshToken);
+
+        val request = new MockHttpServletRequest();
+        request.addParameter(OAuth20Constants.GRANT_TYPE, OAuth20GrantTypes.REFRESH_TOKEN.getType());
+        request.addParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
+        request.addParameter(OAuth20Constants.CLIENT_SECRET, CLIENT_SECRET);
+        request.addParameter(OAuth20Constants.REFRESH_TOKEN, refreshToken.getId());
+        val response = new MockHttpServletResponse();
+        assertNull(extractor.extract(request, response).getDeviceSecret());
+
+        request.addParameter(OAuth20Constants.DEVICE_SECRET, "device-secret");
+        assertEquals("device-secret", extractor.extract(request, response).getDeviceSecret());
+    }
+
+    @Test
     void verifyScopeExtraction() throws Throwable {
         val service = getRegisteredService(UUID.randomUUID().toString(), UUID.randomUUID().toString(), CLIENT_SECRET);
         service.setScopes(Set.of("openid", "email", "profile"));
