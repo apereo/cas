@@ -1,6 +1,7 @@
 package org.apereo.cas.oidc;
 
 import module java.base;
+import org.apereo.cas.support.oauth.OAuth20Constants;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.text.WordUtils;
@@ -327,7 +328,7 @@ public interface OidcConstants {
      * The registration scope assigned to the initial access token,
      * required to register clients.
      */
-    String CLIENT_REGISTRATION_SCOPE = "client_registration_scope";
+    String CLIENT_REGISTRATION_SCOPE = OAuth20Constants.CLIENT_REGISTRATION_SCOPE;
     /**
      * The registration scope assigned to an access token,
      * required to register client JWKS.
@@ -431,7 +432,7 @@ public interface OidcConstants {
      * Scope assigned to access token internally
      * to access client config urls and look up relying parties.
      */
-    String CLIENT_CONFIGURATION_SCOPE = "client_configuration_scope";
+    String CLIENT_CONFIGURATION_SCOPE = OAuth20Constants.CLIENT_CONFIGURATION_SCOPE;
     /**
      * Authenticator used to verify access using private key jwts.
      */

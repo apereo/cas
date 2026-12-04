@@ -364,6 +364,8 @@ class OAuth20AuthorizeEndpointControllerTests extends AbstractOAuth20Tests {
         mockRequest.setParameter(OAuth20Constants.CLIENT_ID, service.getClientId());
         mockRequest.setParameter(OAuth20Constants.REDIRECT_URI, REDIRECT_URI);
         mockRequest.setParameter(OAuth20Constants.RESPONSE_TYPE, OAuth20ResponseTypes.TOKEN.name().toLowerCase(Locale.ENGLISH));
+        mockRequest.setParameter(OAuth20Constants.SCOPE, String.join(" ", "profile",
+            OAuth20Constants.CLIENT_REGISTRATION_SCOPE, OAuth20Constants.CLIENT_CONFIGURATION_SCOPE));
         mockRequest.setServerName(CAS_SERVER);
         mockRequest.setServerPort(CAS_PORT);
         mockRequest.setScheme(CAS_SCHEME);
@@ -382,6 +384,7 @@ class OAuth20AuthorizeEndpointControllerTests extends AbstractOAuth20Tests {
         val redirectUrl = Objects.requireNonNull(getRedirectUrl(result));
         assertEquals(getDefaultAccessTokenExpiration(), Long.parseLong(getRedirectParameterValue(redirectUrl, OAuth20Constants.EXPIRES_IN)));
         assertNotNull(accessToken);
+        assertEquals(Set.of("profile"), accessToken.getScopes());
     }
 
     @Test

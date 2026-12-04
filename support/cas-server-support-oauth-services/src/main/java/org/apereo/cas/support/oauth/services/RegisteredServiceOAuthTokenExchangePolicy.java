@@ -28,10 +28,12 @@ public interface RegisteredServiceOAuthTokenExchangePolicy extends Serializable 
                                    Set<String> audience, String requestedType);
 
     /**
-     * Can subject token act.
+     * Whether the actor may act for the subject: the actor token type must be allowed, the actor must carry the required
+     * attributes, and, when the policy names an attribute of the subject that lists who may act for that user, the
+     * subject of the actor token must be among its values (RFC 8693, section 1.1).
      *
-     * @param subject        the subject
-     * @param actor          the actor
+     * @param subject        the authentication of the subject token
+     * @param actor          the authentication of the actor token
      * @param actorTokenType the actor token type
      * @return true/false
      */

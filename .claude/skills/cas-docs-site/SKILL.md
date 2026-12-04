@@ -37,6 +37,10 @@ description: "Edit the CAS documentation site (docs/cas-server-documentation, Je
   375px iframes and look for elements whose right edge passes `#cas-docs-container` outside a scrolling ancestor.
 - Release notes pages carry `docs-release-notes` on `<body>` (set in `_layouts/default.html` from the page URL); their prose,
   footer included, is justified and hyphenated, while stats, facts, the release switcher and inline code are left alone.
+- Prose on every page is justified and hyphenated (`p`, `li`, `dd`, `blockquote` in `#cas-docs-container`) through
+  zero-specificity `:where()` rules in `site.css`, so a component that sets its own `text-align` keeps it. Tables,
+  navigation, tabs, cards, settings rows and hints, chips and the settings search controls are left out by one exclusion
+  list next to that rule; add a new component's short labels there instead of overriding alignment piecemeal.
 - Docs sidebar: `sidebar.md` stays a plain nested list; `buildSidebarTree()` in `site.js` turns it into the grouped tree. A
   section's group comes from `CAS_SIDEBAR_GROUPS` (by the section's `#anchor`), so add a new top-level section there too; one
   left out lands in the last group. A parent whose first child is an `Overview` link becomes that link (the row is dropped);

@@ -680,7 +680,8 @@ class OAuth20AccessTokenEndpointControllerTests {
             val app04 = getRegisteredService("APP04-" + suffix, OAuth20GrantTypes.TOKEN_EXCHANGE);
             servicesManager.save(app01, app02, app03, app04);
 
-            val code = addCode(CoreAuthenticationTestUtils.getPrincipal("user123"), app01);
+            val code = addCode(CoreAuthenticationTestUtils.getPrincipal("user123",
+                Map.of("delegates", List.of(app01.getClientId()))), app01);
             val userToken = mvc.perform(post("/cas" + CONTEXT + OAuth20Constants.ACCESS_TOKEN_URL)
                     .queryParam(OAuth20Constants.CLIENT_ID, app01.getClientId())
                     .queryParam(OAuth20Constants.CLIENT_SECRET, app01.getClientSecrets().getFirst().getValue())
@@ -702,9 +703,14 @@ class OAuth20AccessTokenEndpointControllerTests {
                 pair.getLeft().setTokenExchangePolicy(new DefaultRegisteredServiceOAuthTokenExchangePolicy()
                     .setAllowedSubjectClientIds(Set.of(pair.getRight().getClientId()))
                     .setAllowedActorClientIds(Set.of(pair.getRight().getClientId()))
-                    .setRequireActorToken(true));
+                    .setRequireActorToken(true)
+                    .setAllowedActorsAttribute(Objects.equals(pair.getLeft().getClientId(), app02.getClientId()) ? "delegates" : null));
                 servicesManager.save(pair.getLeft());
             }
+            mvc.perform(exchangeRequest(app02, userToken, OAuth20TokenExchangeTypes.ACCESS_TOKEN, issueClientCredentialsToken(app02),
+                    OAuth20TokenExchangeTypes.ACCESS_TOKEN, app02.getClientId()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(OAuth20Constants.INVALID_REQUEST));
 
             val app02Exchanged = exchangeToken(app02, userToken, OAuth20TokenExchangeTypes.ACCESS_TOKEN, app01Token,
                 OAuth20TokenExchangeTypes.ACCESS_TOKEN, app02.getClientId());
@@ -725,10 +731,13 @@ class OAuth20AccessTokenEndpointControllerTests {
             assertEquals(List.of(app04.getClientId()), claims.getAudience());
             val firstActor = claims.getJSONObjectClaim(OAuth20Constants.CLAIM_ACT);
             assertEquals(app03.getClientId(), firstActor.get(OAuth20Constants.CLAIM_SUB));
+            assertEquals(app03.getClientId(), firstActor.get(OAuth20Constants.CLIENT_ID));
             val secondActor = (Map) firstActor.get(OAuth20Constants.CLAIM_ACT);
             assertEquals(app02.getClientId(), secondActor.get(OAuth20Constants.CLAIM_SUB));
+            assertEquals(app02.getClientId(), secondActor.get(OAuth20Constants.CLIENT_ID));
             val thirdActor = (Map) secondActor.get(OAuth20Constants.CLAIM_ACT);
             assertEquals(app01.getClientId(), thirdActor.get(OAuth20Constants.CLAIM_SUB));
+            assertEquals(app01.getClientId(), thirdActor.get(OAuth20Constants.CLIENT_ID));
             assertFalse(thirdActor.containsKey(OAuth20Constants.CLAIM_ACT));
 
             val app03TokenId = OAuth20Utils.resolveAccessToken(ticketRegistry, accessTokenJwtBuilder, app03Exchanged).getId();

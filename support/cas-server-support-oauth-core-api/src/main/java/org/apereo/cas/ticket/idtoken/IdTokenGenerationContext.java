@@ -51,4 +51,11 @@ public class IdTokenGenerationContext {
 
     @Nullable
     private final String cibaRequestId;
+
+    /**
+     * The device secret of native SSO the refresh token request presented, if any.
+     */
+    @Nullable
+    @ToString.Exclude
+    private final String deviceSecret;
 }

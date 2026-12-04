@@ -65,9 +65,13 @@ public class AccessTokenRefreshTokenGrantRequestExtractor extends AccessTokenAut
             throw UnauthorizedServiceException.denied("Unable to locate service in registry");
         }
         val shouldRenewRefreshToken = isTokenRedeemedOnce(accessTokenRequestContext.getToken(), registeredService);
+        val deviceSecret = getConfigurationContext().getObject().getRequestParameterResolver()
+            .resolveRequestParameter(request, OAuth20Constants.DEVICE_SECRET)
+            .orElse(null);
         return super.extractInternal(request, accessTokenRequestContext
             .withGenerateRefreshToken(shouldRenewRefreshToken)
-            .withExpireOldRefreshToken(shouldRenewRefreshToken));
+            .withExpireOldRefreshToken(shouldRenewRefreshToken)
+            .withDeviceSecret(deviceSecret));
     }
     
     @Override

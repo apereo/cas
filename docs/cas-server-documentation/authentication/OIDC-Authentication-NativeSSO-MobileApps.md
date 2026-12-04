@@ -56,6 +56,22 @@ Client app #2 that finds an ID token and a `device_secret` available in its
 credential store shared with the vendor’s other apps may assume the 
 user is already signed in and thus proceed with a direct back-channel token exchange request to CAS.
                                                                                           
+## Refresh Tokens
+
+Client app #1 should send its `device_secret` as the `device_secret` request parameter when it refreshes its tokens,
+as the specification asks. When the device secret is still valid, the refresh response carries no new `device_secret`,
+and the refreshed ID token is bound to the device secret the client already holds, so both remain usable for native SSO.
+When the request carries no device secret, or one that is no longer valid, the response carries a new `device_secret`
+along with an ID token bound to it, and the client should replace both in its credential store. A device secret is valid
+while the single sign-on session it was issued in is valid; CAS keeps a record of it in the ticket registry for that long.
+The [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html) keeps no such record, so every refresh there
+issues a new device secret.
+
+```bash
+curl -X POST "https://sso.example.org/cas/oidc/token" \
+  -d "grant_type=refresh_token&refresh_token=...&client_id=...&client_secret=...&device_secret=..."
+```
+
 ## Token Exchange Request
        
 A [token exchange request](OAuth-ProtocolFlow-TokenExchange.html) requires the following:

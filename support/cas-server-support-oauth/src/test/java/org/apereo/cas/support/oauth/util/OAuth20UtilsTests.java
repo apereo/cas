@@ -45,6 +45,22 @@ import static org.mockito.Mockito.*;
 @Tag("OAuth")
 class OAuth20UtilsTests extends AbstractOAuth20Tests {
     @Test
+    void verifyClientRegistrationScopesNeedRegistration() {
+        val registeredService = new OAuthRegisteredService();
+        registeredService.setClientId(UUID.randomUUID().toString());
+        registeredService.setScopes(Set.of("openid", "profile"));
+        val requested = Set.of("openid", OAuth20Constants.CLIENT_REGISTRATION_SCOPE, OAuth20Constants.CLIENT_CONFIGURATION_SCOPE);
+        assertEquals(Set.of("openid"), OAuth20Utils.withoutUnregisteredClientRegistrationScopes(registeredService, requested));
+
+        registeredService.getScopes().add(OAuth20Constants.CLIENT_CONFIGURATION_SCOPE);
+        assertEquals(Set.of("openid", OAuth20Constants.CLIENT_CONFIGURATION_SCOPE),
+            OAuth20Utils.withoutUnregisteredClientRegistrationScopes(registeredService, requested));
+
+        val ordinary = Set.of("openid", "profile");
+        assertSame(ordinary, OAuth20Utils.withoutUnregisteredClientRegistrationScopes(registeredService, ordinary));
+    }
+
+    @Test
     void verifyRequestedTokenReadOncePerRequest() throws Throwable {
         val code = mock(OAuth20Code.class);
         val registry = mock(TicketRegistry.class);

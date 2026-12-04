@@ -75,7 +75,8 @@ public class OidcAccessTokenJwtBearerGrantRequestExtractor extends BaseAccessTok
         val service = verifyServiceAccess(registeredService);
         val claims = extractAssertionClaims(registeredService, assertion);
         val generateRefreshToken = isAllowedToGenerateRefreshToken() && registeredService.isGenerateRefreshToken();
-        val requestedScopes = configurationContext.getRequestParameterResolver().resolveRequestScopes(request);
+        val requestedScopes = OAuth20Utils.withoutUnregisteredClientRegistrationScopes(registeredService,
+            configurationContext.getRequestParameterResolver().resolveRequestScopes(request));
         LOGGER.debug("Requested scopes are [{}]", requestedScopes);
 
         val profile = createAuthenticationProfile(claims, requestedScopes, registeredService);

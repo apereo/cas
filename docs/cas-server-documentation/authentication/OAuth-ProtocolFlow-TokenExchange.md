@@ -175,10 +175,14 @@ it does not satisfy this; applications that use native SSO leave `requireActorTo
   "scope": "...",
   "sub": "user",
   "act": {
-    "sub": "admin"
+    "sub": "admin",
+    "client_id": "admin-console"
   }
 }
 ```
+
+The `act` claim names the actor by the subject of the actor token and by `client_id`, the client the actor token was
+issued to, which tells apart actors that act through different applications.
 
 When the subject token was itself issued for an actor, that actor is kept: exchanging the token without an `actor_token`
 keeps its `act` claim, and a new actor becomes the current actor with the earlier one nested under it as the prior
@@ -189,9 +193,35 @@ actor, as RFC 8693 describes. A delegated token therefore never turns into a pla
   "sub": "user",
   "act": {
     "sub": "admin",
+    "client_id": "admin-console",
     "act": {
-      "sub": "service"
+      "sub": "service",
+      "client_id": "backend"
     }
+  }
+}
+```
+
+By default, an actor that the token exchange policy accepts may act for any user whose tokens the application exchanges.
+To decide per user, the token exchange policy names an attribute of the user in `allowedActorsAttribute`: the values of
+that attribute list who may act for that user, and an actor token is accepted only when its subject equals one of them,
+in full and case-sensitively. The subject is the one the actor token carries, the `sub` of the issued `act` claim: for an
+ID token issued to an application that uses pairwise subject identifiers, that is the pairwise value. A user without the attribute has no one acting for them, and the request is refused with
+`invalid_request`. The attribute is a principal attribute of the user, read from the subject token as it was issued;
+authentication attributes are not consulted, since some of them come from the request.
+
+```json
+{
+  "@class": "org.apereo.cas.support.oauth.services.OAuthRegisteredService",
+  "clientId": "clientid",
+  "clientSecret": "clientSecret",
+  "serviceId": "^(https|imaps)://<redirect-uri>.*",
+  "name": "OAuthService",
+  "id": 100,
+  "supportedGrantTypes": [ "java.util.HashSet", [ "urn:ietf:params:oauth:grant-type:token-exchange" ] ],
+  "tokenExchangePolicy": {
+    "@class": "org.apereo.cas.support.oauth.services.DefaultRegisteredServiceOAuthTokenExchangePolicy",
+    "allowedActorsAttribute": "delegates"
   }
 }
 ```
@@ -319,14 +349,14 @@ Refused token exchange requests receive the following errors,
 as [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2)
 describes them:
 
-| Error                  | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-|------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `invalid_request`      | The request is invalid: a subject or actor token that is missing, unknown, expired or cannot be verified, tokens of an application the policy does not list, an actor or a requested token type the policy does not allow, a requested token type CAS cannot issue to the application, an ID token requested without the `openid` scope, a refresh token as subject token that the policy does not allow or that was issued to another application, no actor token when the token exchange policy requires one, or a certificate-bound subject or actor token without its client certificate. |
-| `invalid_target`       | A requested `resource` or `audience` that the application or its token exchange policy does not allow, a `resource` that is not an absolute URI without a fragment, or, when refreshing a refresh token issued by a token exchange, a `resource` outside the targets of the exchange.                                                                                                                                                                                                                                                                                                         |
-| `invalid_dpop_proof`   | A DPoP-bound subject or actor token without a DPoP proof made with its key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `invalid_scope`        | Requested scopes that the subject token was not granted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `interaction_required` | For native SSO, an application that asks the end-user for consent, as it does when it does not bypass the approval prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `invalid_grant`        | A client not allowed to use the token exchange grant, or, for native SSO, a device secret that does not match the ID token or a single sign-on session that has ended.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Error                  | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+|------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `invalid_request`      | The request is invalid: a subject or actor token that is missing, unknown, expired or cannot be verified, tokens of an application the policy does not list, an actor or a requested token type the policy does not allow, an actor the attribute of the user named by the policy does not list, a requested token type CAS cannot issue to the application, an ID token requested without the `openid` scope, a refresh token as subject token that the policy does not allow or that was issued to another application, no actor token when the token exchange policy requires one, or a certificate-bound subject or actor token without its client certificate. |
+| `invalid_target`       | A requested `resource` or `audience` that the application or its token exchange policy does not allow, a `resource` that is not an absolute URI without a fragment, or, when refreshing a refresh token issued by a token exchange, a `resource` outside the targets of the exchange.                                                                                                                                                                                                                                                                                                                                                                               |
+| `invalid_dpop_proof`   | A DPoP-bound subject or actor token without a DPoP proof made with its key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `invalid_scope`        | Requested scopes that the subject token was not granted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `interaction_required` | For native SSO, an application that asks the end-user for consent, as it does when it does not bypass the approval prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `invalid_grant`        | A client not allowed to use the token exchange grant, or, for native SSO, a device secret that does not match the ID token or a single sign-on session that has ended.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Delegation vs. Impersonation
 

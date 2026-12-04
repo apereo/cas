@@ -71,7 +71,13 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   Both policy fields are also Palantir wizard fields (`palantir-services-wizard-oauth.js`, suggestions, and the
   `palantir-services-editor` round trip).
 - A refused actor refuses the exchange (never issue without it), and `OAuth20DefaultTokenGenerator.determineActor` keeps
-  the subject token's `act`, nesting it under a new actor (RFC 8693 section 4.1).
+  the subject token's `act`, nesting it under a new actor (RFC 8693 section 4.1). `act` holds `sub` and `client_id`: the
+  base extractor stamps the actor token's client id on the actor authentication (`client_id` attribute; ID-token actors
+  get it from the authentication builder), and `determineActor` reads it from there. `iss` waits for E1 (external
+  actors). Per-user actor authorization is the policy's `allowedActorsAttribute` (in `canSubjectTokenActAs`): the
+  subject token's principal attribute of that name must list the actor's `sub`, exactly (never authentication
+  attributes: the OIDC `claims` request parameter lands there, so a client could name its own actors); `may_act` is
+  not issued or read yet.
 - The exchanged token goes through `bindProofOfPossession` like other grants, and the validator's `verifyTokenBinding`
   makes a DPoP-bound subject or actor token need a proof with its key (`invalid_dpop_proof`) and a certificate-bound one
   the client's certificate digest on the profile (`invalid_request`).
@@ -82,6 +88,14 @@ description: "Review and change CAS OAuth2/OIDC protocol behavior: token endpoin
   `verifyDeviceSecret` checks `isActorTokenTypeAllowed`, the `ds_hash` (`MessageDigest.isEqual`) and the session, and
   the exchange has no `act`. The OIDC validator's `ensureConsentIsNotRequired` answers `interaction_required`
   (`OAuth20InteractionRequiredException`, mapped by the token endpoint) unless the approval prompt is bypassed.
+- Native SSO device secrets (draft 07, sections 3.2 and 3.4.3): `OidcIdTokenGeneratorService.determineDeviceSecret`
+  issues them for the code and refresh grants with `device_sso`. A refresh request's `device_secret` (read by
+  `AccessTokenRefreshTokenGrantRequestExtractor`, carried by `AccessTokenRequestContext`, the response result and
+  `IdTokenGenerationContext`) is kept when valid: the refreshed ID token gets its `ds_hash` and `sid_ref` and the
+  response no `device_secret`. A missing or invalid one gets a new secret with an ID token bound to it; never rotate a
+  valid one. Validity is a `TransientSessionTicket` record keyed by a digest of the secret itself (never by `ds_hash`,
+  which ID tokens disclose) and naming the TGT, expiring with the TGT; stateless TGTs get no record, so each refresh
+  there issues a new secret.
 - Token exchange resolves each token, application, ID token and native SSO session once per request through
   `OAuth20TokenExchangeResolution` (oauth-core-api): the validator `begin`s it, the extractor reads through it and `end`s
   it in a `finally`, keyed by what the request presented (`accessToken`, `registeredService`, `resolve(kind, key, ...)`;

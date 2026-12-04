@@ -685,14 +685,15 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
 ### OAuth & OpenID Connect
 {: .changed data-area="oidc"}
 
-- {: .fixed data-area="oidc"} Clients registered [dynamically](../authentication/OIDC-Authentication-Dynamic-Registration.html)
-  or from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html) are no
+- {: .fixed data-area="oidc"} Clients registered [dynamically](../authentication/OIDC-Authentication-Dynamic-Registration.html),
+  from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html) or
+  automatically through [OpenID Federation](../authentication/OIDC-Authentication-Federation.html) are no
   longer given the scopes that register or configure clients, which let such a client obtain a token that registers
   further clients even when registration is protected; clients registered earlier lose them as the service registry
-  loads them, and an application that asks for them when it is authorized is not granted them unless it is registered
-  with them. A client is now given the scopes it asks for in its `scope` metadata, or every scope discovery advertises
-  when it asks for none, and the registration response lists the scopes, grant types and response types it was given
-  rather than all of those CAS supports.
+  loads them, and an application that asks for them when it is authorized, or with the JWT bearer, CIBA or pre-authorized
+  code grant, is not granted them unless it is registered with them. A client is now given the scopes it asks for in its
+  `scope` metadata, or every scope discovery advertises when it asks for none, and the registration response lists the
+  scopes, grant types and response types it was given rather than all of those CAS supports.
 - {: .fixed data-area="oidc"} Public clients whose token endpoint authentication method is `none`, such as clients
   registered from [client ID metadata documents](../authentication/OIDC-Authentication-Client-ID-Metadata-Documents.html)
   or [dynamically](../authentication/OIDC-Authentication-Dynamic-Registration.html), can exchange their authorization code
@@ -755,6 +756,12 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   native SSO must bypass the approval prompt. The `device-secret` token type no longer needs to be listed in
   `allowedTokenTypes`, which only governs the requested token type. Validating the request no longer looks up the
   application of the ID token twice.
+- {: .fixed data-area="oidc"} [Native SSO](../authentication/OIDC-Authentication-NativeSSO-MobileApps.html#refresh-tokens)
+  device secrets survive refresh tokens. A refresh request may send its `device_secret`, as the specification asks: a
+  valid one is kept and the refreshed ID token is bound to it, and a missing or invalid one is replaced by a new device
+  secret with an ID token bound to it. Refreshed ID tokens used to carry neither `ds_hash` nor `sid_ref`, so they could
+  not be used for native SSO, and the response carried no device secret either. A device secret is valid while its single
+  sign-on session is; with the stateless ticket registry, every refresh issues a new one.
 - {: .fixed data-area="oidc"} A [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) honors every
   `resource` and `audience` parameter the request repeats, as RFC 8693 allows: each is checked against the application
   and its token exchange policy, and the exchanged token is issued for all of them. Only the first of each used to be
@@ -790,6 +797,10 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
   application can require an actor token, `requireActorToken`, so that its exchanges are always delegation and never
   impersonate the subject, and can cap the lifetime of exchanged tokens, `maxTimeToLive`: exchanged access and ID tokens
   and the refresh token of native SSO live no longer than that. Palantir edits both.
+- {: .new data-area="oidc"} The [token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) policy of an
+  application can decide who may act for each user: it names a user attribute that lists the actors allowed to act for
+  that user, and other actors are refused. The `act` claim of delegated tokens also names the client the actor token was
+  issued to, as `client_id`. Palantir edits the new setting.
 - {: .new data-area="oidc"} [Token exchange](../authentication/OAuth-ProtocolFlow-TokenExchange.html) is supported with
   the [stateless ticket registry](../ticketing/Stateless-Ticket-Registry.html): delegated access tokens carry their actor
   in the token itself, so they no longer read as plain tokens for the user there. Tokens without an actor keep their

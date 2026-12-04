@@ -54,6 +54,7 @@ public class DefaultOpenSamlConfigBean implements OpenSamlConfigBean {
         this.velocityEngine = velocityEngine;
         this.applicationContext = applicationContext;
         
+        OpenSamlConfigurationPropertiesSource.configureSystemProperties();
         FunctionUtils.doUnchecked(_ -> {
             LOGGER.trace("Initializing OpenSaml configuration...");
             InitializationService.initialize();

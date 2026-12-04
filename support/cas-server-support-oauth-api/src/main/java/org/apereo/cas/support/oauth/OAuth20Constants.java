@@ -68,6 +68,12 @@ public interface OAuth20Constants {
     String DEVICE_CODE = "device_code";
 
     /**
+     * The device secret of native SSO (OpenID Connect Native SSO for Mobile Apps 1.0), which a client presents with
+     * refresh token requests.
+     */
+    String DEVICE_SECRET = "device_secret";
+
+    /**
      * Device code flow refresh interval.
      */
     String DEVICE_INTERVAL = "interval";
@@ -177,6 +183,16 @@ public interface OAuth20Constants {
      * The scope request.
      */
     String SCOPE = "scope";
+
+    /**
+     * The scope of a token that registers clients, as the initial access token of OpenID Connect dynamic registration.
+     */
+    String CLIENT_REGISTRATION_SCOPE = "client_registration_scope";
+
+    /**
+     * The scope of a token that reads or changes the configuration of a client, as its registration access token.
+     */
+    String CLIENT_CONFIGURATION_SCOPE = "client_configuration_scope";
 
     /**
      * The code.

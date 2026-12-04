@@ -295,15 +295,16 @@ public class OAuth20AuthorizeEndpointController<T extends OAuth20ConfigurationCo
     }
 
     /**
-     * The requested scopes that the authorization may grant to the application. All of them by default; a protocol
-     * that defines scopes an application must be registered with removes those the application is not registered with.
+     * The requested scopes that the authorization may grant to the application: all of them, except the client
+     * registration and client configuration scopes the application is not registered with. OpenID Connect clients can
+     * also be authorized here, and those scopes would let them register or manage clients.
      *
      * @param registeredService the registered service
      * @param scopes            the requested scopes
      * @return the scopes to grant
      */
     protected Set<String> narrowRequestedScopes(final OAuthRegisteredService registeredService, final Set<String> scopes) {
-        return scopes;
+        return OAuth20Utils.withoutUnregisteredClientRegistrationScopes(registeredService, scopes);
     }
 
     protected AccessTokenRequestContext prepareAccessTokenRequestContext(
