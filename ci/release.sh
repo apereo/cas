@@ -8,28 +8,8 @@ ENDCOLOR="\e[0m"
 casVersion=(`cat ./gradle.properties | grep "version" | cut -d= -f2`)
 nextVersion="${casVersion}"
 privateRelease="false"
+splitRelease="false"
 publishingType="AUTOMATIC"
-
-while (("$#")); do
-  case "$1" in
-  --release-version)
-    casVersion=$2
-    shift 2
-    ;;
-  --next-version)
-    nextVersion=$2
-    shift 2
-    ;;
-  --publishing-type)
-    publishingType=$2
-    shift 2
-    ;;
-  --private)
-    privateRelease="true"
-    shift 1
-    ;;
-  esac
-done
 
 function sedi() {
   if sed --version >/dev/null 2>&1; then
@@ -50,6 +30,38 @@ function printyellow() {
 function printred() {
   printf "🚨  ${RED}$1${ENDCOLOR}\n"
 }
+
+while (("$#")); do
+  case "$1" in
+  --release-version)
+    casVersion=$2
+    shift 2
+    ;;
+  --next-version)
+    nextVersion=$2
+    shift 2
+    ;;
+  --publishing-type)
+    publishingType=$2
+    shift 2
+    ;;
+  --private)
+    privateRelease="true"
+    printgreen "This is a private release... Git tagging and GitHub Release creation will be skipped."
+    shift 1
+    ;;
+  --split)
+    splitRelease="true"
+    shift 1
+    ;;
+  *)
+    echo "Unrecognized option: $1" >&2
+    exit 1
+    ;;
+  esac
+done
+
+
 
 function clean {
   ./gradlew clean --parallel  --no-daemon -quiet
@@ -75,6 +87,75 @@ function snapshot() {
   fi
 }
 
+function uploadSplitRelease {
+  local bundleDir="build/nmcp/zip"
+  local stagingDir="${bundleDir}/staging"
+  local maxBundleMb="${SPLIT_BUNDLE_MAX_MB:-200}"
+  local maxBundleKb=$(( maxBundleMb * 1024 ))
+  local part=0
+  local partKb=0
+  local artifactDir artifactKb listFile zipFile name token deploymentId
+
+  rm -rf "${stagingDir}" "${bundleDir}"/cas-part-*.lst "${bundleDir}"/cas-part-*.zip
+  mkdir -p "${stagingDir}"
+  printgreen "Unzipping ${bundleDir}/aggregation.zip..."
+  if ! unzip -q "${bundleDir}/aggregation.zip" -d "${stagingDir}"; then
+    printred "Unable to unzip ${bundleDir}/aggregation.zip."
+    exit 1
+  fi
+
+  printgreen "Splitting the release into bundles of at most ${maxBundleMb} MB..."
+  while read -r artifactDir; do
+    artifactKb=$(du -sk "${stagingDir}/${artifactDir}" | cut -f1)
+    if [[ ${part} -eq 0 || ( $(( partKb + artifactKb )) -gt ${maxBundleKb} && ${partKb} -gt 0 ) ]]; then
+      part=$(( part + 1 ))
+      partKb=0
+    fi
+    listFile=$(printf "%s/cas-part-%02d.lst" "${bundleDir}" "${part}")
+    echo "${artifactDir}" >> "${listFile}"
+    partKb=$(( partKb + artifactKb ))
+  done < <(cd "${stagingDir}" && find . -type f -name '*.pom' | sed -e 's#^\./##' -e 's#/[^/]*/[^/]*$##' | sort -u)
+
+  for listFile in "${bundleDir}"/cas-part-*.lst; do
+    zipFile="${listFile%.lst}.zip"
+    if ! (cd "${stagingDir}" && xargs zip -rq "../$(basename "${zipFile}")" < "../$(basename "${listFile}")"); then
+      printred "Unable to create ${zipFile}."
+      exit 1
+    fi
+  done
+
+  if ! diff -q \
+      <(cd "${stagingDir}" && find . -type f | sed 's#^\./##' | sort) \
+      <(for zipFile in "${bundleDir}"/cas-part-*.zip; do unzip -Z1 "${zipFile}"; done | grep -v '/$' | sort) >/dev/null; then
+    printred "The split bundles do not hold exactly the files of ${bundleDir}/aggregation.zip."
+    exit 1
+  fi
+  rm -rf "${stagingDir}" "${bundleDir}"/cas-part-*.lst
+  ls -lh "${bundleDir}"/cas-part-*.zip
+
+  if [[ "${publishingType}" == "AUTOMATIC" ]]; then
+    printyellow "Each bundle is a separate deployment that publishes on its own once validated."
+    printyellow "Use --publishing-type USER_MANAGED to publish all of them together from the Central Portal."
+  fi
+
+  token=$(printf "%s:%s" "${REPOSITORY_USER}" "${REPOSITORY_PWD}" | base64 | tr -d '\n')
+  for zipFile in "${bundleDir}"/cas-part-*.zip; do
+    name="Apereo-CAS-${casVersion}-$(basename "${zipFile}" .zip)"
+    printgreen "Uploading ${zipFile} ($(du -h "${zipFile}" | cut -f1)) to Maven Central as ${name}..."
+    deploymentId=$(curl --silent --show-error --fail-with-body \
+      --retry 3 --retry-delay 30 \
+      --request POST \
+      --url "https://central.sonatype.com/api/v1/publisher/upload?publishingType=${publishingType}&name=${name}" \
+      --header "Authorization: Bearer ${token}" \
+      --form "bundle=@${zipFile}")
+    if [ $? -ne 0 ]; then
+      printred "Uploading ${zipFile} failed: ${deploymentId}"
+      exit 1
+    fi
+    printgreen "Created deployment ${deploymentId} for ${name}"
+  done
+}
+
 function publish {
     if [[ "${casVersion}" == *SNAPSHOT* ]]; then
         printred "CAS version ${casVersion} cannot be a SNAPSHOT version"
@@ -90,7 +171,14 @@ function publish {
         
     printgreen "Assembling and publishing CAS release ${casVersion}. This might take a while..."
     printgreen "Publishing type is ${publishingType}"
-    ./gradlew assemble publishAggregationToCentralPortal \
+
+    if [[ "${splitRelease}" == "true" ]]; then
+      printgreen "The release is split into multiple bundles."
+      task="nmcpZipAggregation"
+    else
+      task="publishAggregationToCentralPortal"
+    fi
+    ./gradlew assemble $task \
       -Pversion="${casVersion}" -PnextVersion="${nextVersion}" \
       --parallel --no-daemon  -x test -x check -DprivateRelease=${privateRelease} \
       -DpublishingType="${publishingType}" -DskipAot=true -DpublishReleases=true --stacktrace --quiet \
@@ -98,6 +186,9 @@ function publish {
     if [ $? -ne 0 ]; then
         printred "Publishing Apereo CAS failed."
         exit 1
+    fi
+    if [[ "${splitRelease}" == "true" ]]; then
+      uploadSplitRelease
     fi
     printgreen "Uploaded CAS release ${casVersion} successfully."
     
