@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # while sleep 9m; do echo -e '\n=====[ Gradle build is still running ]====='; done &
-export DOCKER_IMAGE="mariadb:13.0.2"
+export DOCKER_IMAGE="mariadb:13.1.2"
 echo "Running MariaDb docker container..."
 docker stop mariadb || true
 # InnoDB's default REPEATABLE READ takes next-key locks, so a delete by a secondary key locks the gaps
