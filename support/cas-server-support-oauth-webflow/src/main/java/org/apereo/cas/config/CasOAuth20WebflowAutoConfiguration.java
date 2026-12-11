@@ -14,6 +14,7 @@ import org.apereo.cas.web.flow.CasWebflowConstants;
 import org.apereo.cas.web.flow.CasWebflowExecutionPlanConfigurer;
 import org.apereo.cas.web.flow.actions.WebflowActionBeanSupplier;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -22,6 +23,7 @@ import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Scope;
 import org.springframework.context.annotation.ScopedProxyMode;
 import org.springframework.web.servlet.View;
 import org.springframework.webflow.definition.registry.FlowDefinitionRegistry;
@@ -67,7 +69,7 @@ public class CasOAuth20WebflowAutoConfiguration {
     @EnableConfigurationProperties(CasConfigurationProperties.class)
     static class CasOAuth20ViewsConfiguration {
         @Bean
-        @RefreshScope(proxyMode = ScopedProxyMode.DEFAULT)
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
         public View oauthConfirmView(
             @Qualifier(CasProtocolViewFactory.BEAN_NAME_THYMELEAF_VIEW_FACTORY)
             final CasProtocolViewFactory casProtocolViewFactory,
@@ -76,7 +78,7 @@ public class CasOAuth20WebflowAutoConfiguration {
         }
 
         @Bean
-        @RefreshScope(proxyMode = ScopedProxyMode.DEFAULT)
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
         public View oauthDeviceCodeApprovalView(
             @Qualifier(CasProtocolViewFactory.BEAN_NAME_THYMELEAF_VIEW_FACTORY)
             final CasProtocolViewFactory casProtocolViewFactory,
@@ -85,7 +87,7 @@ public class CasOAuth20WebflowAutoConfiguration {
         }
 
         @Bean
-        @RefreshScope(proxyMode = ScopedProxyMode.DEFAULT)
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
         public View oauthDeviceCodeApprovedView(
             @Qualifier(CasProtocolViewFactory.BEAN_NAME_THYMELEAF_VIEW_FACTORY)
             final CasProtocolViewFactory casProtocolViewFactory,
@@ -94,7 +96,7 @@ public class CasOAuth20WebflowAutoConfiguration {
         }
 
         @Bean
-        @RefreshScope(proxyMode = ScopedProxyMode.DEFAULT)
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
         public View oauthSessionStaleMismatchErrorView(
             @Qualifier(CasProtocolViewFactory.BEAN_NAME_THYMELEAF_VIEW_FACTORY)
             final CasProtocolViewFactory casProtocolViewFactory,

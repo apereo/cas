@@ -9,12 +9,16 @@ import lombok.val;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Scope;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.View;
@@ -44,6 +48,10 @@ class CasThymeleafViewResolverConfigurerTests {
     @Qualifier("themeViewResolverFactory")
     private ThemeViewResolverFactory themeViewResolverFactory;
 
+    @Autowired
+    @Qualifier("sharedLoginView")
+    private View sharedLoginView;
+
     @Test
     void verifyOperation() throws Throwable {
         val view = thymeleafViewResolver.resolveViewName("testTemplate", Locale.ENGLISH);
@@ -68,6 +76,30 @@ class CasThymeleafViewResolverConfigurerTests {
         assertTrue(((AbstractThymeleafView) view).getStaticVariables().containsKey("casProperties"));
     }
 
+    @Test
+    void verifySharedViewKeepsTemplate() throws Throwable {
+        val view = themeViewResolverFactory.create("test").resolveViewName("sharedLoginView", Locale.ENGLISH);
+        assertSame(sharedLoginView, view);
+        assertEquals("casLoginView", ((AbstractThymeleafView) sharedLoginView).getTemplateName());
+        assertTrue(((AbstractThymeleafView) sharedLoginView).getStaticVariables().containsKey("cas"));
+    }
+
+    @Test
+    void verifyPrototypeViewIsThemed() throws Throwable {
+        val themed = themeViewResolverFactory.create("test").resolveViewName("prototypeLoginView", Locale.ENGLISH);
+        assertEquals("test/casLoginView", ((AbstractThymeleafView) themed).getTemplateName());
+        val plain = themeViewResolverFactory.create(ThemeProperties.DEFAULT_THEME_NAME).resolveViewName("prototypeLoginView", Locale.ENGLISH);
+        assertEquals("casLoginView", ((AbstractThymeleafView) plain).getTemplateName());
+        assertTrue(((AbstractThymeleafView) themed).getStaticVariables().containsKey("cas"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"x/..", "__${7*191}__::x/.."})
+    void verifyInvalidThemeLeavesTemplate(final String theme) throws Throwable {
+        val view = themeViewResolverFactory.create(theme).resolveViewName("testTemplate", Locale.ENGLISH);
+        assertEquals("testTemplate", ((AbstractThymeleafView) view).getTemplateName());
+    }
+
     @TestConfiguration(value = "CasThymeleafViewResolverConfigurerTestConfiguration", proxyBeanMethods = false)
     static class CasThymeleafViewResolverConfigurerTestConfiguration {
         @Autowired
@@ -80,6 +112,17 @@ class CasThymeleafViewResolverConfigurerTests {
         @Bean
         public View oneCustomView() {
             return casProtocolViewFactory.create(applicationContext, "testTemplate");
+        }
+
+        @Bean
+        public View sharedLoginView() {
+            return casProtocolViewFactory.create(applicationContext, "casLoginView");
+        }
+
+        @Bean
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+        public View prototypeLoginView() {
+            return casProtocolViewFactory.create(applicationContext, "casLoginView");
         }
     }
 }

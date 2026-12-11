@@ -24,6 +24,7 @@ import org.apereo.cas.web.AbstractServiceValidateControllerTests;
 import org.apereo.cas.web.MockRequestedAuthenticationContextValidator;
 import org.apereo.cas.web.ServiceValidateConfigurationContext;
 import org.apereo.cas.web.ServiceValidationViewFactory;
+import org.apereo.cas.web.flow.CasWebflowConstants;
 import org.apereo.cas.web.v2.ServiceValidateController;
 import org.apereo.cas.web.view.attributes.NoOpProtocolAttributesRenderer;
 import lombok.val;
@@ -41,11 +42,15 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.springframework.web.servlet.View;
+import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.support.RequestContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
  * Unit tests for {@link Cas20ResponseView}.
@@ -199,8 +204,38 @@ class Cas20ResponseViewTests extends AbstractServiceValidateControllerTests {
         assertNotNull(req.getAttribute(CasProtocolConstants.VALIDATION_CAS_MODEL_PROXY_GRANTING_TICKET_IOU));
     }
 
+    @Test
+    void verifyThemedPostResponseViewIsIsolatedPerRequest() throws Throwable {
+        val themeHeader = casProperties.getTheme().getParamName();
+        val first = mockMvc.perform(get("/post-response").header(themeHeader, "post-test")
+                .flashAttr("parameters", Map.of("state", "first")))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertTrue(first.contains("Themed response: first"));
+
+        val second = mockMvc.perform(get("/post-response")
+                .flashAttr("originalUrl", "https://example.org/callback")
+                .flashAttr("parameters", Map.of("state", "second")))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertTrue(second.contains("name=\"state\" value=\"second\""));
+        assertTrue(second.contains("action=\"https://example.org/callback\""));
+        assertFalse(second.contains("Themed response"));
+
+        val third = mockMvc.perform(get("/post-response").header(themeHeader, "post-test")
+                .flashAttr("parameters", Map.of("state", "third")))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertTrue(third.contains("Themed response: third"));
+    }
+
     @TestConfiguration(value = "Cas20ResponseViewTestConfiguration", proxyBeanMethods = false)
-    static class Cas20ResponseViewTestConfiguration implements ServiceTicketValidationAuthorizerConfigurer {
+    static class Cas20ResponseViewTestConfiguration implements ServiceTicketValidationAuthorizerConfigurer, WebMvcConfigurer {
+        @Override
+        public void addViewControllers(final ViewControllerRegistry registry) {
+            registry.addViewController("/post-response").setViewName(CasWebflowConstants.VIEW_ID_POST_RESPONSE);
+        }
+
         @Override
         public void configureAuthorizersExecutionPlan(final ServiceTicketValidationAuthorizersExecutionPlan plan) {
             val authz = mock(ServiceTicketValidationAuthorizer.class);
