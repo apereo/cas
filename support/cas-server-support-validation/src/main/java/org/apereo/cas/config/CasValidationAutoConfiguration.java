@@ -300,7 +300,7 @@ public class CasValidationAutoConfiguration {
     static class CasValidationViewsConfiguration {
 
         @Bean
-        @RefreshScope(proxyMode = ScopedProxyMode.DEFAULT)
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
         public View casSessionStorageWriteView(
             @Qualifier(CasProtocolViewFactory.BEAN_NAME_THYMELEAF_VIEW_FACTORY)
             final CasProtocolViewFactory casProtocolViewFactory,
@@ -309,7 +309,7 @@ public class CasValidationAutoConfiguration {
         }
 
         @Bean
-        @RefreshScope(proxyMode = ScopedProxyMode.DEFAULT)
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
         public View casSessionStorageReadView(
             @Qualifier(CasProtocolViewFactory.BEAN_NAME_THYMELEAF_VIEW_FACTORY)
             final CasProtocolViewFactory casProtocolViewFactory,
@@ -416,7 +416,7 @@ public class CasValidationAutoConfiguration {
         }
 
         @Bean
-        @RefreshScope(proxyMode = ScopedProxyMode.DEFAULT)
+        @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
         public View casPostResponseView(
             @Qualifier(CasProtocolViewFactory.BEAN_NAME_THYMELEAF_VIEW_FACTORY)
             final CasProtocolViewFactory casProtocolViewFactory,

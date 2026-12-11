@@ -6,6 +6,7 @@ import org.apereo.cas.services.RegisteredServiceTestUtils;
 import org.apereo.cas.test.CasTestExtension;
 import org.apereo.cas.util.MockRequestContext;
 import org.apereo.cas.util.MockWebServer;
+import org.apereo.cas.web.support.CookieThemeResolver;
 import org.apereo.cas.web.support.WebUtils;
 import lombok.val;
 import org.apache.commons.io.FileUtils;
@@ -14,8 +15,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
+import jakarta.servlet.http.Cookie;
 import java.nio.file.Files;
 import java.util.UUID;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -123,6 +127,22 @@ class RegisteredServiceThemeResolverTests {
             val service = RegisteredServiceTestUtils.getService(registeredService.getServiceId());
             WebUtils.putServiceIntoFlowScope(context, service);
             assertEquals("custom-theme", themeResolver.resolveThemeName(context.getHttpServletRequest()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"ext-templates/my-theme", "./custom-theme", "${invalid}", "__${7*191}__::x/.."})
+        void verifyInvalidThemeHeaderIsIgnored(final String theme) throws Throwable {
+            val context = MockRequestContext.create(applicationContext).addHeader("theme", theme);
+            assertEquals("example", themeResolver.resolveThemeName(context.getHttpServletRequest()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"ext-templates/my-theme", "${invalid}"})
+        void verifyInvalidThemeCookieYieldsToHeader(final String theme) throws Throwable {
+            val context = MockRequestContext.create(applicationContext)
+                .setHttpRequestCookies(new Cookie(CookieThemeResolver.DEFAULT_COOKIE_NAME, theme))
+                .addHeader("theme", "campus.staff");
+            assertEquals("campus.staff", themeResolver.resolveThemeName(context.getHttpServletRequest()));
         }
     }
 }

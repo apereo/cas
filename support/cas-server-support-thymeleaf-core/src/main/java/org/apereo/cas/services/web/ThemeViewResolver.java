@@ -14,6 +14,7 @@ import org.springframework.context.ApplicationContextAware;
 import org.springframework.core.OrderComparator;
 import org.springframework.web.servlet.View;
 import org.springframework.web.servlet.ViewResolver;
+import org.springframework.web.servlet.theme.AbstractThemeResolver;
 import org.springframework.web.servlet.view.AbstractCachingViewResolver;
 import org.thymeleaf.spring6.view.AbstractThymeleafView;
 
@@ -50,6 +51,18 @@ public class ThemeViewResolver extends AbstractCachingViewResolver {
         return String.format("%s#%s", theme, super.getCacheKey(viewName, locale));
     }
 
+    /**
+     * Load the view and point it at the theme's copy of its template when one exists.
+     * A view declared as a bean is used directly when the view name is a bean name; its template is
+     * switched to the theme's only when the bean is a prototype, since a shared instance is seen by
+     * every request and theme and must keep the template its factory chose. A theme name that is not
+     * a plain identifier never becomes part of a template name, whichever theme resolver produced it.
+     *
+     * @param viewName the view name
+     * @param locale   the locale
+     * @return the view
+     * @throws Exception the exception
+     */
     @Override
     protected View loadView(
         @Nonnull
@@ -57,12 +70,15 @@ public class ThemeViewResolver extends AbstractCachingViewResolver {
         final Locale locale) throws Exception {
         LOGGER.trace("Attempting to resolve view [{}] via locale [{}]", viewName, locale);
         val applicationContext = obtainApplicationContext();
-        val view = applicationContext.containsBean(viewName)
+        val namedView = applicationContext.containsBean(viewName);
+        val view = namedView
             ? applicationContext.getBean(viewName, View.class)
             : delegate.resolveViewName(viewName, locale);
 
         if (view instanceof final AbstractThymeleafView thymeleafView) {
-            configureTemplateThemeDefaultLocation(thymeleafView);
+            if (!namedView || applicationContext.isPrototype(viewName)) {
+                configureTemplateThemeDefaultLocation(thymeleafView);
+            }
 
             thymeleafViewResolverConfigurers.stream()
                 .sorted(OrderComparator.INSTANCE)
@@ -103,6 +119,10 @@ public class ThemeViewResolver extends AbstractCachingViewResolver {
     }
 
     private void configureTemplateThemeDefaultLocation(final AbstractThymeleafView thymeleafView) {
+        if (!AbstractThemeResolver.isValidThemeName(theme)) {
+            LOGGER.debug("Theme name is not a plain identifier; themed templates are not considered");
+            return;
+        }
         val baseTemplateName = thymeleafView.getTemplateName();
         val templateName = theme + '/' + baseTemplateName;
         val path = thymeleafProperties.getPrefix().concat(templateName).concat(thymeleafProperties.getSuffix());
