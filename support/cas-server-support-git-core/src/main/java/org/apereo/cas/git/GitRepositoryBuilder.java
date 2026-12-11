@@ -18,6 +18,7 @@ import lombok.val;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.TransportConfigCallback;
 import org.eclipse.jgit.api.errors.RefNotFoundException;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.transport.ChainingCredentialsProvider;
 import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.HttpTransport;
@@ -97,6 +98,16 @@ public class GitRepositoryBuilder {
 
     private static String getBranchPath(final String branchName) {
         return "refs/heads/" + branchName;
+    }
+
+    /**
+     * The full name of the configured branch. Git resolves a short name to a tag before a branch of the same name,
+     * so the active branch is always named by its full ref and a same-name tag is never checked out in its place.
+     *
+     * @return the full ref of the active branch
+     */
+    private String getActiveBranchRef() {
+        return activeBranch.startsWith(Constants.R_HEADS) ? activeBranch : Constants.R_HEADS + activeBranch;
     }
 
     /**
@@ -183,7 +194,7 @@ public class GitRepositoryBuilder {
             .setProgressMonitor(new LoggingGitProgressMonitor())
             .setURI(repositoryUri)
             .setDirectory(repositoryDirectory.getFile())
-            .setBranch(activeBranch)
+            .setBranch(getActiveBranchRef())
             .setTimeout((int) timeoutInSeconds)
             .setTransportConfigCallback(transportCallback)
             .setCredentialsProvider(new ChainingCredentialsProvider(providers));
@@ -207,7 +218,7 @@ public class GitRepositoryBuilder {
         LOGGER.debug("Checking out the branch [{}] at [{}]", activeBranch, repositoryDirectory);
         try {
             git.checkout()
-                .setName(activeBranch)
+                .setName(getActiveBranchRef())
                 .call();
         } catch (final RefNotFoundException e) {
             LOGGER.error("Unable to use the [{}] branch. Keeping the current branch. Error: [{}]", activeBranch, e.getMessage());
