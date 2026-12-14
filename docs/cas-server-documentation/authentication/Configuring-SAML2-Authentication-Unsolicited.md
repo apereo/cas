@@ -30,3 +30,8 @@ CAS builds the authentication request itself, for a service provider whose metad
 consumer service that the metadata lists. That request is not signed, and it is not checked for a signature even when the
 metadata of the service provider asks for signed authentication requests. Other request parameters are passed on to the
 login flow.
+
+The service provider metadata must list an assertion consumer service with the `HTTP-POST` binding, and the `shire`
+parameter, when given, must be one of those locations. A request without a `providerId`, with a `shire` the metadata does
+not list, or for a service provider without an `HTTP-POST` assertion consumer service is answered with the service error
+page, which names what was missing.

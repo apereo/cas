@@ -1408,6 +1408,9 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
 - {: .changed data-area="saml"} Stores of [SAML2 service provider metadata](../installation/SAML2-ServiceProvider-Metadata.html),
   such as MongoDB, Redis, DynamoDB or Amazon S3, are listed by the metadata endpoint under names meant for people, such as
   `Amazon S3` or `Relational Database`, rather than their class names, which the endpoint still accepts.
+- {: .fixed data-area="saml"} An [unsolicited SAML2 SSO](../authentication/Configuring-SAML2-Authentication-Unsolicited.html)
+  request without a `providerId`, with a `shire` that the service provider metadata does not list, or for a service provider
+  without an `HTTP-POST` assertion consumer service is answered with the service error page rather than a server error.
 
 ### Authentication Interrupts
 {: .changed data-area="ui"}
