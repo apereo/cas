@@ -84,6 +84,11 @@ import jakarta.servlet.http.HttpServletResponse;
 @Getter
 @Tag(name = "SAML2")
 public abstract class AbstractSamlIdPProfileHandlerController extends AbstractController {
+    private static final Set<String> WEB_SSO_RESPONSE_BINDINGS = Set.of(
+        SAMLConstants.SAML2_POST_BINDING_URI,
+        SAMLConstants.SAML2_POST_SIMPLE_SIGN_BINDING_URI,
+        SAMLConstants.SAML2_ARTIFACT_BINDING_URI);
+
     /**
      * SAML profile configuration context.
      */
@@ -626,21 +631,57 @@ public abstract class AbstractSamlIdPProfileHandlerController extends AbstractCo
             configurationContext.getSessionStore()).store(request, response, context));
     }
 
+    /**
+     * Decide the binding the SAML2 response is delivered with. It is the {@code ProtocolBinding} of the
+     * authentication request, or {@link #getDefaultResponseBinding()} when the request names none. The binding
+     * must be one this profile can deliver ({@link #getSupportedResponseBindings()}) and the service provider
+     * metadata must list an assertion consumer service for it; otherwise the request is refused here, before the
+     * user is asked to log in, so that validation, signing and encoding all work with the same binding.
+     *
+     * @param authenticationContext the authentication request and its message context
+     * @param request               the http request
+     * @return the binding of the response
+     * @throws SamlException when the requested binding cannot be delivered or has no assertion consumer service
+     */
     protected String determineProfileBinding(final Pair<? extends RequestAbstractType, MessageContext> authenticationContext,
                                              final HttpServletRequest request) {
         val authnRequest = (AuthnRequest) authenticationContext.getKey();
-        val pair = getRegisteredServiceAndFacade(authnRequest, request);
-        val facade = pair.getValue();
-
-        val binding = StringUtils.defaultIfBlank(authnRequest.getProtocolBinding(), SAMLConstants.SAML2_POST_BINDING_URI);
-        LOGGER.debug("Determined authentication request binding is [{}], issued by [{}]",
-            binding, authnRequest.getIssuer().getValue());
-
+        val facade = getRegisteredServiceAndFacade(authnRequest, request).getValue();
         val entityId = facade.getEntityId();
+
+        val binding = StringUtils.defaultIfBlank(authnRequest.getProtocolBinding(), getDefaultResponseBinding());
+        LOGGER.debug("Determined authentication request binding is [{}], issued by [{}]", binding, entityId);
+        val supportedBindings = getSupportedResponseBindings();
+        if (!supportedBindings.contains(binding)) {
+            throw new SamlException("Service provider [%s] requested response binding [%s], which CAS cannot deliver for this profile; supported bindings are %s"
+                .formatted(entityId, binding, supportedBindings));
+        }
         LOGGER.debug("Checking metadata for [{}] to see if binding [{}] is supported", entityId, binding);
-        val svc = facade.getAssertionConsumerService(binding);
-        LOGGER.debug("Binding [{}] is supported by [{}]", svc.getBinding(), entityId);
+        if (facade.getAssertionConsumerService(binding) == null) {
+            throw new SamlException("Service provider metadata for [%s] does not define an AssertionConsumerService for binding [%s]"
+                .formatted(entityId, binding));
+        }
+        LOGGER.debug("Binding [{}] is supported by [{}]", binding, entityId);
         return binding;
+    }
+
+    /**
+     * The bindings this profile can deliver a SAML2 response with. Web browser SSO answers with HTTP-POST,
+     * HTTP-POST-SimpleSign or HTTP-Artifact; profiles with another return channel override this.
+     *
+     * @return the supported response bindings
+     */
+    protected Set<String> getSupportedResponseBindings() {
+        return WEB_SSO_RESPONSE_BINDINGS;
+    }
+
+    /**
+     * The binding of the response when the authentication request names no {@code ProtocolBinding}.
+     *
+     * @return the default response binding
+     */
+    protected String getDefaultResponseBinding() {
+        return SAMLConstants.SAML2_POST_BINDING_URI;
     }
 
     private record ResolvedServiceProvider(String issuer, SamlRegisteredService registeredService,

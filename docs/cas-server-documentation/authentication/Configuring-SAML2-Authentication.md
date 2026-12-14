@@ -33,6 +33,17 @@ The following CAS endpoints respond to supported SAML2 profiles:
 - `/idp/profile/SAML2/SOAP/AttributeQuery`
 - `/idp/profile/SAML1/SOAP/ArtifactResolution`
 
+### Response Bindings
+
+The binding of the SAML2 response is decided when the authentication request arrives. It is the `ProtocolBinding`
+named by the request, or `HTTP-POST` when the request names none. For web browser SSO, CAS delivers responses with
+`HTTP-POST`, `HTTP-POST-SimpleSign` or `HTTP-Artifact`; the ECP profile answers with `PAOS`. A request that asks for
+any other binding, such as `HTTP-Redirect`, or for a binding that the service provider metadata lists no
+`AssertionConsumerService` for, is refused before the user is asked to log in, and the error names the service provider,
+the requested binding and the bindings CAS supports. The SAML2 web browser SSO profile delivers the response with
+`HTTP-POST` or `HTTP-Artifact`, and `HTTP-POST-SimpleSign` is a variant of `HTTP-POST`; `HTTP-Redirect` is not a
+response binding, so a service provider that asks for it must correct its metadata and its authentication request.
+
 ## Metadata Management
 
 Handling and storing SAML2 identity provider or service provider metadata 
