@@ -12,10 +12,10 @@
     "cfonts": "^3.3.1",
     "colors": "1.4.0",
     "crypto-js": "4.2.0",
-    "dpop": "2.1.2",
+    "dpop": "2.2.0",
     "express": "5.3.0",
     "http-cas-client": "0.4.3",
-    "jose": "6.3.0",
+    "jose": "6.3.1",
     "jsonpath-plus": "11.3.0",
     "jsonwebtoken": "9.0.3",
     "jsqr": "1.4.0",
@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "globals": "17.15.0"
   }
 }
