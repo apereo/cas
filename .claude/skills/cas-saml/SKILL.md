@@ -252,6 +252,14 @@ description: "Review and change SAML2 SP and IdP metadata handling (resolvers, M
   InCommon MDQ). `UrlResourceMetadataResolver` writes the backup only after the download parsed and
   passed its filters; keep it that way.
 
+## SAML2 object signing
+
+- `DefaultSamlIdPObjectSigner.encode` signs on a fresh outbound `MessageContext` (`buildOutboundContext`); the message
+  context handed in is the one of the request being answered and is only read, for the authenticated-peer flag. Do not
+  run OpenSAML outbound handlers on an inbound context: they replace its message and add subcontexts.
+- The encoders (`BaseHttpServletAwareSamlObjectEncoder`) build their own context too and copy only the
+  `SAMLBindingContext` (relay state) from the inbound one; the SOAP encoder writes the envelope stored in `SOAP11Context`.
+
 ## SAML2 identity provider session state
 
 - `saml-idp`, `saml-idp-core` and `saml-idp-web` (main and test) carry no pac4j dependency; keep it that way. Endpoints
