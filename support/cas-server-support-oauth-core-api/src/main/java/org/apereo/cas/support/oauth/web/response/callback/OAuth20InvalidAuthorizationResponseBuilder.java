@@ -48,13 +48,8 @@ public class OAuth20InvalidAuthorizationResponseBuilder {
         val errorDescription = context.getRequestAttribute(OAuth20Constants.ERROR_DESCRIPTION)
             .orElse(StringUtils.EMPTY)
             .toString();
-        val clientId = context.getRequestParameter(OAuth20Constants.CLIENT_ID)
-            .map(String::valueOf)
-            .orElse(StringUtils.EMPTY);
-        val redirectUri = context.getRequestParameter(OAuth20Constants.REDIRECT_URI)
-            .map(String::valueOf)
-            .orElse(StringUtils.EMPTY);
-
+        val clientId = requestParameterResolver.resolveRequestParameter(context, OAuth20Constants.CLIENT_ID).orElse(StringUtils.EMPTY);
+        val redirectUri = requestParameterResolver.resolveRequestParameter(context, OAuth20Constants.REDIRECT_URI).orElse(StringUtils.EMPTY);
         val state = context.getRequestParameter(OAuth20Constants.STATE)
             .map(String::valueOf)
             .orElse(StringUtils.EMPTY);
@@ -68,7 +63,6 @@ public class OAuth20InvalidAuthorizationResponseBuilder {
             params.put(OAuth20Constants.STATE, state);
         }
 
-        LOGGER.debug("Redirecting to URL [{}] with params [{}] for clientId [{}]", redirectUri, params.keySet(), clientId);
         return buildResponseModelAndView(context, servicesManager, clientId, redirectUri, params);
     }
 
@@ -87,12 +81,14 @@ public class OAuth20InvalidAuthorizationResponseBuilder {
                                                   final String clientId,
                                                   final String redirectUrl,
                                                   final Map<String, String> parameters) throws Exception {
-        OAuth20Utils.validateRedirectUri(redirectUrl, true);
-
         val registeredService = OAuth20Utils.getRegisteredOAuthServiceByClientId(servicesManager, clientId);
+        if (registeredService == null || !OAuth20Utils.checkCallbackValid(registeredService, redirectUrl)) {
+            return OAuth20Utils.produceUnauthorizedErrorView();
+        }
+        LOGGER.debug("Redirecting to URL [{}] with params [{}] for clientId [{}]", redirectUrl, parameters.keySet(), clientId);
         val responseType = requestParameterResolver.resolveResponseModeType(context);
 
-        val builder = responseModeFactory.getBuilder(Objects.requireNonNull(registeredService), responseType);
+        val builder = responseModeFactory.getBuilder(registeredService, responseType);
         return builder.build(registeredService, redirectUrl, parameters);
     }
 
