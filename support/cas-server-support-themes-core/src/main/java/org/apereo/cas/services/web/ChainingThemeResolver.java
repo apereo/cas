@@ -1,5 +1,6 @@
 package org.apereo.cas.services.web;
 
+import org.apereo.cas.web.support.ThemeUtils;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
@@ -41,7 +42,7 @@ public class ChainingThemeResolver extends AbstractThemeResolver {
             LOGGER.trace("Attempting to resolve theme via [{}]", themeResolver.getClass().getSimpleName());
             val resolverTheme = themeResolver.resolveThemeName(httpServletRequest);
             if (!resolverTheme.equalsIgnoreCase(getDefaultThemeName())) {
-                if (!isValidThemeName(resolverTheme)) {
+                if (!ThemeUtils.isValidThemeName(resolverTheme)) {
                     LOGGER.debug("Ignoring invalid theme name from [{}]", themeResolver.getClass().getSimpleName());
                     continue;
                 }

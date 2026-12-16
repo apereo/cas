@@ -1,6 +1,7 @@
 package org.apereo.cas.services.web;
 
 import org.apereo.cas.configuration.CasConfigurationProperties;
+import org.apereo.cas.web.support.ThemeUtils;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -14,7 +15,6 @@ import org.springframework.context.ApplicationContextAware;
 import org.springframework.core.OrderComparator;
 import org.springframework.web.servlet.View;
 import org.springframework.web.servlet.ViewResolver;
-import org.springframework.web.servlet.theme.AbstractThemeResolver;
 import org.springframework.web.servlet.view.AbstractCachingViewResolver;
 import org.thymeleaf.spring6.view.AbstractThymeleafView;
 
@@ -119,7 +119,7 @@ public class ThemeViewResolver extends AbstractCachingViewResolver {
     }
 
     private void configureTemplateThemeDefaultLocation(final AbstractThymeleafView thymeleafView) {
-        if (!AbstractThemeResolver.isValidThemeName(theme)) {
+        if (!ThemeUtils.isValidThemeName(theme)) {
             LOGGER.debug("Theme name is not a plain identifier; themed templates are not considered");
             return;
         }
