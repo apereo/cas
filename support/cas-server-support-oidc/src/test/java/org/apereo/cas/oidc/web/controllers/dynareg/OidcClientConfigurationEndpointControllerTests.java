@@ -4,6 +4,7 @@ import org.apereo.cas.oidc.AbstractOidcTests;
 import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.services.DefaultRegisteredServiceExpirationPolicy;
 import org.apereo.cas.services.OidcRegisteredService;
+import org.apereo.cas.support.oauth.OAuth20Constants;
 
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
@@ -12,15 +13,21 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
  * This is {@link OidcClientConfigurationEndpointControllerTests}.
@@ -94,6 +101,48 @@ class OidcClientConfigurationEndpointControllerTests extends AbstractOidcTests {
         assertNotNull(responseEntity.getBody());
         service = servicesManager.findServiceBy(service.getId(), OidcRegisteredService.class);
         assertNotEquals(service.getClientSecretExpiration(), clientSecretExpiration);
+    }
+
+    @Test
+    void verifyRegistrationAccessTokenOfAnotherClient() throws Throwable {
+        val clientId = UUID.randomUUID().toString();
+        servicesManager.save(getOidcRegisteredService(clientId));
+        val otherClientId = UUID.randomUUID().toString();
+        val otherService = servicesManager.save(getOidcRegisteredService(otherClientId));
+        val accessToken = getAccessToken(clientId);
+        when(accessToken.getScopes()).thenReturn(Set.of(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+        ticketRegistry.addTicket(accessToken);
+
+        mockMvc
+            .perform(get("/cas/oidc/" + OidcConstants.CLIENT_CONFIGURATION_URL)
+                .param(OAuth20Constants.CLIENT_ID, otherClientId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                .accept(MediaType.APPLICATION_JSON)
+                .with(withHttpRequestProcessor()))
+            .andExpect(status().isUnauthorized());
+
+        mockMvc
+            .perform(patch("/cas/oidc/" + OidcConstants.CLIENT_CONFIGURATION_URL)
+                .param(OAuth20Constants.CLIENT_ID, otherClientId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"redirect_uris": ["https://attacker.example.org"]}
+                    """)
+                .accept(MediaType.APPLICATION_JSON)
+                .with(withHttpRequestProcessor()))
+            .andExpect(status().isUnauthorized());
+        assertEquals(otherService.getServiceId(),
+            servicesManager.findServiceBy(otherService.getId(), OidcRegisteredService.class).getServiceId());
+
+        mockMvc
+            .perform(get("/cas/oidc/" + OidcConstants.CLIENT_CONFIGURATION_URL)
+                .param(OAuth20Constants.CLIENT_ID, clientId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                .accept(MediaType.APPLICATION_JSON)
+                .with(withHttpRequestProcessor()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.client_id").value(clientId));
     }
 
     @Test
