@@ -144,6 +144,31 @@ class SamlIdPUtilsTests extends BaseSamlIdPConfigurationTests {
     }
 
     @Test
+    void verifyUnsignedRequestWithAssertionConsumerServiceUrlRegisteredForAnotherBinding() {
+        val service = getSamlRegisteredServiceForTestShib();
+        servicesManager.save(service);
+        val authnRequest = mock(AuthnRequest.class);
+        val issuer = mock(Issuer.class);
+        when(issuer.getValue()).thenReturn(service.getServiceId());
+        when(authnRequest.getIssuer()).thenReturn(issuer);
+        when(authnRequest.getProtocolBinding()).thenReturn(SAMLConstants.SAML2_ARTIFACT_BINDING_URI);
+        val acsUrl = "https://sp.testshib.org/Shibboleth.sso/SAML2/Artifact";
+        when(authnRequest.getAssertionConsumerServiceURL()).thenReturn(acsUrl);
+
+        val context = new MessageContext();
+        context.setMessage(authnRequest);
+        val adapter = SamlRegisteredServiceMetadataAdaptor.get(samlRegisteredServiceCachingMetadataResolver, service, service.getServiceId());
+        val acs = SamlIdPUtils.determineEndpointForRequest(Pair.of(authnRequest, context), adapter.orElseThrow(), SAMLConstants.SAML2_POST_BINDING_URI);
+        assertEquals(SAMLConstants.SAML2_POST_BINDING_URI, acs.getBinding());
+        assertEquals(acsUrl, acs.getLocation());
+        assertEquals(acsUrl, acs.getResponseLocation());
+
+        when(authnRequest.getAssertionConsumerServiceURL()).thenReturn("https://sp.testshib.org/Shibboleth.sso/SAML2/Unknown");
+        assertThrows(SamlException.class, () -> SamlIdPUtils.determineEndpointForRequest(Pair.of(authnRequest, context),
+            adapter.orElseThrow(), SAMLConstants.SAML2_POST_BINDING_URI));
+    }
+
+    @Test
     void verifySignedRequestWithAssertionConsumerServiceIndex() {
         val service = getSamlRegisteredServiceForTestShib();
         servicesManager.save(service);

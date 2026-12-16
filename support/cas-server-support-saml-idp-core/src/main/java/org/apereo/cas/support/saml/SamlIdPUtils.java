@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import net.shibboleth.shared.resolver.CriteriaSet;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jooq.lambda.Unchecked;
 import org.opensaml.messaging.context.MessageContext;
@@ -155,12 +156,37 @@ public class SamlIdPUtils {
                         return buildAssertionConsumerService(binding, result.get(), acsIndex);
                     }
                 }
+                if (isRegisteredForAnotherBinding(adaptor, binding, acsUrl)) {
+                    LOGGER.warn("Assertion consumer service [{}] requested by [{}] is registered in its metadata, but not for binding [{}]. "
+                        + "The response is delivered to it with that binding; the service provider metadata should list it for that binding.",
+                        acsUrl, adaptor.getEntityId(), binding);
+                    return buildAssertionConsumerService(binding, acsUrl, acsIndex);
+                }
                 val message = String.format("Assertion consumer service [%s] cannot be located in metadata [%s]", acsUrl, locations);
                 throw new SamlException(message);
             }
             return acsFromRequest;
         }
         return acsFromMetadata;
+    }
+
+    /**
+     * Whether the assertion consumer service url of a request is registered in the metadata of the service provider
+     * under a binding other than the one the response is delivered with. The url belongs to the service provider all
+     * the same, so the response may be delivered there with the binding of the response: a service provider that asks
+     * for the HTTP-Redirect binding, and whose metadata lists that url only for HTTP-Redirect, which responses never
+     * use, receives the response over HTTP-POST at that url. A url that the metadata does not list at all is still
+     * refused.
+     *
+     * @param adaptor the metadata of the service provider
+     * @param binding the binding the response is delivered with
+     * @param acsUrl  the assertion consumer service url of the request
+     * @return true if the metadata lists the url for any binding
+     */
+    private static boolean isRegisteredForAnotherBinding(final SamlRegisteredServiceMetadataAdaptor adaptor,
+                                                         final String binding, final String acsUrl) {
+        return StringUtils.isNotBlank(binding) && StringUtils.isNotBlank(acsUrl)
+            && adaptor.getAssertionConsumerServiceLocations().stream().anyMatch(location -> Strings.CI.equals(location, acsUrl));
     }
 
     private static AssertionConsumerService buildAssertionConsumerService(final String binding, final String acsUrl, final Integer acsIndex) {
