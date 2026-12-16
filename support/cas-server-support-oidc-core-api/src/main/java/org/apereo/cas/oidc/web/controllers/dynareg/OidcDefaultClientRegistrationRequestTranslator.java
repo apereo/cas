@@ -14,7 +14,6 @@ import org.apereo.cas.services.OidcSubjectTypes;
 import org.apereo.cas.services.PairwiseOidcRegisteredServiceUsernameAttributeProvider;
 import org.apereo.cas.support.oauth.OAuth20GrantTypes;
 import org.apereo.cas.support.oauth.OAuth20ResponseTypes;
-import org.apereo.cas.support.oauth.util.OAuth20Utils;
 import org.apereo.cas.util.CollectionUtils;
 import org.apereo.cas.util.RandomUtils;
 import org.apereo.cas.util.function.FunctionUtils;
@@ -52,6 +51,17 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
 
     private final ObjectProvider<OidcConfigurationContext> configurationContext;
 
+    /**
+     * Translate a registration request into a client. Without a given client, the request registers a new client with
+     * its own client id, secret and registration access token (RFC 7591, section 3.2.1), whatever clients already
+     * exist: a registration whose redirect URIs match an existing client must not take that client over. Only the
+     * client configuration endpoint passes a given client, the one its registration access token was issued to.
+     *
+     * @param registrationRequest the registration request
+     * @param givenService        the client to update, if any
+     * @return the client
+     * @throws Exception the exception
+     */
     @Override
     public OidcRegisteredService translate(
         final OidcClientRegistrationRequest registrationRequest,
@@ -66,13 +76,7 @@ public class OidcDefaultClientRegistrationRequestTranslator implements OidcClien
             throw new IllegalArgumentException("Redirect URI cannot contain a fragment");
         }
 
-        val servicesManager = context.getServicesManager();
-        val registeredService = givenService.orElseGet(() -> registrationRequest.getRedirectUris()
-            .stream()
-            .map(uri -> (OidcRegisteredService) OAuth20Utils.getRegisteredOAuthServiceByRedirectUri(servicesManager, uri))
-            .filter(Objects::nonNull)
-            .findFirst()
-            .orElseGet(OidcRegisteredService::new));
+        val registeredService = givenService.orElseGet(OidcRegisteredService::new);
 
         if (StringUtils.isNotBlank(registrationRequest.getClientName())) {
             registeredService.setName(registrationRequest.getClientName());

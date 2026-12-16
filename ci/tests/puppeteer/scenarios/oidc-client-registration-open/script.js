@@ -60,6 +60,24 @@ const assert = require("assert");
                 "Authorization": `Bearer ${entity.registration_access_token}`
             });
 
+        await cas.log("A registration access token gives no access to the configuration of another client");
+        const otherBody = JSON.stringify({...service, "redirect_uris": ["https://apereo.github.io"]}, undefined, 2);
+        const other = JSON.parse((await cas.doRequest("https://localhost:8443/cas/oidc/register", "POST",
+            {
+                "Content-Length": otherBody.length,
+                "Content-Type": "application/json"
+            }, 201, otherBody)).toString());
+        assert(other.client_id !== entity.client_id, "A registration must create a new client, never return an existing one");
+        await cas.doGet(other.registration_client_uri,
+            () => {
+                throw "The registration access token of one client must not read the configuration of another";
+            }, (error) => {
+                assert.equal(error.response?.status, 401);
+            },
+            {
+                "Authorization": `Bearer ${entity.registration_access_token}`
+            });
+
         await cas.sleep(3000);
 
         const params = "grant_type=client_credentials&scope=openid";

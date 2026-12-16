@@ -4,6 +4,7 @@ import module java.base;
 import org.apereo.cas.oidc.AbstractOidcTests;
 import org.apereo.cas.oidc.OidcConstants;
 import org.apereo.cas.oidc.dynareg.OidcClientRegistrationRequest;
+import org.apereo.cas.services.OidcRegisteredService;
 import lombok.val;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -46,6 +47,18 @@ class OidcClientRegistrationRequestTranslatorTests {
             registrationRequest.setPolicyUri("https://github.com/apereo.can");
             assertThrows(IllegalArgumentException.class,
                 () -> oidcClientRegistrationRequestTranslator.translate(registrationRequest, Optional.empty()));
+        }
+
+        @Test
+        void verifyRegistrationDoesNotTakeOverExistingClient() throws Throwable {
+            val existing = (OidcRegisteredService) servicesManager.save(getOidcRegisteredService(UUID.randomUUID().toString()));
+            val existingServiceId = existing.getServiceId();
+            val registrationRequest = new OidcClientRegistrationRequest();
+            registrationRequest.setRedirectUris(List.of("https://oauth.example.org/callback", "https://attacker.example.org"));
+            val registeredService = oidcClientRegistrationRequestTranslator.translate(registrationRequest, Optional.empty());
+            assertNotEquals(existing.getClientId(), registeredService.getClientId());
+            assertNotEquals(existing.getClientSecret(), registeredService.getClientSecret());
+            assertEquals(existingServiceId, servicesManager.findServiceBy(existing.getId(), OidcRegisteredService.class).getServiceId());
         }
 
         @Test

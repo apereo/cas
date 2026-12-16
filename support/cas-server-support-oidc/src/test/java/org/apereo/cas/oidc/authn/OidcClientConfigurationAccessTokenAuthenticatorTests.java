@@ -3,6 +3,7 @@ package org.apereo.cas.oidc.authn;
 import module java.base;
 import org.apereo.cas.oidc.AbstractOidcTests;
 import org.apereo.cas.oidc.OidcConstants;
+import org.apereo.cas.support.oauth.OAuth20Constants;
 import lombok.val;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -31,12 +32,31 @@ class OidcClientConfigurationAccessTokenAuthenticatorTests extends AbstractOidcT
         val at = getAccessToken();
         when(at.getScopes()).thenReturn(Set.of(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
         ticketRegistry.addTicket(at);
+        request.addParameter(OAuth20Constants.CLIENT_ID, "clientid");
         val credentials = new TokenCredentials(at.getId());
         getAuthenticator().validate(new CallContext(ctx, new JEESessionStore()), credentials);
 
         val userProfile = credentials.getUserProfile();
         assertNotNull(userProfile);
         assertEquals("casuser", userProfile.getId());
+    }
+
+    @Test
+    void verifyTokenOfAnotherClient() throws Throwable {
+        val request = new MockHttpServletRequest();
+        val ctx = new JEEContext(request, new MockHttpServletResponse());
+        val at = getAccessToken();
+        when(at.getScopes()).thenReturn(Set.of(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+        ticketRegistry.addTicket(at);
+
+        val withoutClient = new TokenCredentials(at.getId());
+        getAuthenticator().validate(new CallContext(ctx, new JEESessionStore()), withoutClient);
+        assertNull(withoutClient.getUserProfile());
+
+        request.addParameter(OAuth20Constants.CLIENT_ID, "otherclient");
+        val otherClient = new TokenCredentials(at.getId());
+        getAuthenticator().validate(new CallContext(ctx, new JEESessionStore()), otherClient);
+        assertNull(otherClient.getUserProfile());
     }
 
     private OidcClientConfigurationAccessTokenAuthenticator getAuthenticator() {

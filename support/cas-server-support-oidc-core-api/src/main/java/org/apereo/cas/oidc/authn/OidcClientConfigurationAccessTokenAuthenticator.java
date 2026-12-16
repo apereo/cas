@@ -10,6 +10,8 @@ import org.apereo.cas.token.JwtBuilder;
 import org.apereo.cas.util.LoggingUtils;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.jspecify.annotations.Nullable;
 import org.pac4j.core.context.CallContext;
 import org.pac4j.core.credentials.TokenCredentials;
@@ -29,6 +31,17 @@ public class OidcClientConfigurationAccessTokenAuthenticator extends OAuth20Acce
         super(ticketRegistry, accessTokenJwtBuilder);
     }
 
+    /**
+     * Build the profile of a client configuration request. The access token must carry the client configuration
+     * scope and must have been issued to the client that the request names in its {@code client_id} parameter
+     * (RFC 7592, section 1.2): the registration access token of one client gives no access to the configuration
+     * of another. The client of the profile is no evidence here, since it is copied from the token itself.
+     *
+     * @param tokenCredentials the token credentials
+     * @param callContext      the call context
+     * @param accessToken      the access token
+     * @return the profile, or null when the token is refused
+     */
     @Override
     protected @Nullable CommonProfile buildUserProfile(final TokenCredentials tokenCredentials,
                                                        final CallContext callContext,
@@ -36,9 +49,13 @@ public class OidcClientConfigurationAccessTokenAuthenticator extends OAuth20Acce
         try {
             val profile = super.buildUserProfile(tokenCredentials, callContext, accessToken);
             LOGGER.trace("Examining access token [{}] for required scope [{}]", accessToken, OidcConstants.CLIENT_CONFIGURATION_SCOPE);
-            val clientId = profile.getAttribute(OAuth20Constants.CLIENT_ID, String.class);
-            if (accessToken.getClientId().equals(clientId)
-                && accessToken.getScopes().contains(OidcConstants.CLIENT_CONFIGURATION_SCOPE)) {
+            val requestedClientId = callContext.webContext().getRequestParameter(OAuth20Constants.CLIENT_ID).orElse(StringUtils.EMPTY);
+            if (StringUtils.isBlank(requestedClientId) || !Strings.CS.equals(accessToken.getClientId(), requestedClientId)) {
+                LOGGER.warn("Access token of client [{}] is not accepted for the configuration of client [{}]",
+                    accessToken.getClientId(), requestedClientId);
+                return null;
+            }
+            if (accessToken.getScopes().contains(OidcConstants.CLIENT_CONFIGURATION_SCOPE)) {
                 return profile;
             }
         } catch (final Exception e) {

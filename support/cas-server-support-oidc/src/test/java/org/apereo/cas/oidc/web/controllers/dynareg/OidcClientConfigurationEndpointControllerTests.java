@@ -107,7 +107,51 @@ class OidcClientConfigurationEndpointControllerTests {
                     .accept(MediaType.APPLICATION_JSON)
                     .with(withHttpRequestProcessor())
                 )
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        void verifyRegistrationAccessTokenOfAnotherClient() throws Throwable {
+            val clientId = UUID.randomUUID().toString();
+            servicesManager.save(getOidcRegisteredService(clientId));
+            val otherClientId = UUID.randomUUID().toString();
+            val otherService = servicesManager.save(getOidcRegisteredService(otherClientId));
+            val accessToken = getAccessToken(clientId, Set.of(OidcConstants.CLIENT_CONFIGURATION_SCOPE));
+            ticketRegistry.addTicket(accessToken);
+
+            mockMvc
+                .perform(get("/cas/oidc/" + OidcConstants.CLIENT_CONFIGURATION_URL)
+                    .param(OAuth20Constants.CLIENT_ID, otherClientId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(withHttpRequestProcessor())
+                )
+                .andExpect(status().isUnauthorized());
+
+            mockMvc
+                .perform(patch("/cas/oidc/" + OidcConstants.CLIENT_CONFIGURATION_URL)
+                    .param(OAuth20Constants.CLIENT_ID, otherClientId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"redirect_uris": ["https://attacker.example.org"]}
+                        """)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(withHttpRequestProcessor())
+                )
+                .andExpect(status().isUnauthorized());
+            assertEquals(otherService.getServiceId(),
+                servicesManager.findServiceBy(otherService.getId(), OidcRegisteredService.class).getServiceId());
+
+            mockMvc
+                .perform(get("/cas/oidc/" + OidcConstants.CLIENT_CONFIGURATION_URL)
+                    .param(OAuth20Constants.CLIENT_ID, clientId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(accessToken.getId()))
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(withHttpRequestProcessor())
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.client_id").value(clientId));
         }
 
         @Test
