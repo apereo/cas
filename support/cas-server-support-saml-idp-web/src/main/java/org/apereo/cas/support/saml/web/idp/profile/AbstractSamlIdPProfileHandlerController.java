@@ -44,6 +44,7 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.hc.core5.net.URIBuilder;
 import org.jooq.lambda.fi.util.function.CheckedSupplier;
@@ -538,6 +539,20 @@ public abstract class AbstractSamlIdPProfileHandlerController extends AbstractCo
         });
     }
 
+    /**
+     * Determine the binding of the response from the binding the authentication request asks for, which defaults to
+     * HTTP-POST. Service provider metadata that lists no assertion consumer service for that binding is tolerated with a
+     * warning, since the endpoint of the response is determined from the request afterwards: the assertion consumer
+     * service of an unsigned request must still be listed in the metadata, under any binding, a request whose signature
+     * is verified may name its own, and a request that names none fails. The artifact and PAOS bindings are the
+     * exception and are refused, because their responses are built from the assertion consumer service that the
+     * metadata lists for that binding.
+     *
+     * @param authenticationContext the authentication context
+     * @param request               the request
+     * @return the binding
+     * @throws SamlException if the metadata lists no assertion consumer service for the artifact or PAOS binding
+     */
     protected String determineProfileBinding(final Pair<? extends RequestAbstractType, MessageContext> authenticationContext,
                                              final HttpServletRequest request) {
         val authnRequest = (AuthnRequest) authenticationContext.getKey();
@@ -551,7 +566,15 @@ public abstract class AbstractSamlIdPProfileHandlerController extends AbstractCo
         val entityId = facade.getEntityId();
         LOGGER.debug("Checking metadata for [{}] to see if binding [{}] is supported", entityId, binding);
         val svc = facade.getAssertionConsumerService(binding);
-        LOGGER.debug("Binding [{}] is supported by [{}]", svc.getBinding(), entityId);
+        if (svc == null) {
+            if (Strings.CI.equalsAny(binding, SAMLConstants.SAML2_ARTIFACT_BINDING_URI, SAMLConstants.SAML2_PAOS_BINDING_URI)) {
+                throw new SamlException("Metadata for %s lists no assertion consumer service for binding %s".formatted(entityId, binding));
+            }
+            LOGGER.warn("Metadata for [{}] lists no assertion consumer service for binding [{}] that the authentication request asks for",
+                entityId, binding);
+        } else {
+            LOGGER.debug("Binding [{}] is supported by [{}]", svc.getBinding(), entityId);
+        }
         return binding;
     }
 }

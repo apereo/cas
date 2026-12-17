@@ -101,6 +101,40 @@ class SSOSamlIdPPostProfileHandlerControllerTests extends BaseSamlIdPConfigurati
 
     @Test
     @Order(2)
+    void verifyPostRequestWithAcsListedOnlyForAnotherBinding() throws Throwable {
+        val service = getSamlRegisteredServiceFor("https://redirect-acs.example.org");
+        service.setMetadataLocation("classpath:metadata/sp-metadata-redirect-acs.xml");
+        servicesManager.save(service);
+
+        var result = performPostProfileRequest(new MockHttpServletRequest(), new MockHttpServletResponse(),
+            encodedAuthnRequestFor(service.getServiceId(), "https://redirect-acs.example.org/acs", SAMLConstants.SAML2_POST_BINDING_URI));
+        assertEquals(HttpStatus.FOUND.value(), result.getResponse().getStatus());
+
+        for (val refused : Map.of("https://redirect-acs.example.org/unknown", SAMLConstants.SAML2_POST_BINDING_URI,
+            "https://redirect-acs.example.org/acs", SAMLConstants.SAML2_ARTIFACT_BINDING_URI).entrySet()) {
+            result = performPostProfileRequest(new MockHttpServletRequest(), new MockHttpServletResponse(),
+                encodedAuthnRequestFor(service.getServiceId(), refused.getKey(), refused.getValue()));
+            assertEquals(HttpStatus.BAD_REQUEST.value(), result.getResponse().getStatus());
+            assertNotNull(result.getModelAndView());
+            assertInstanceOf(SamlException.class,
+                result.getModelAndView().getModel().get(CasWebflowConstants.ATTRIBUTE_ERROR_ROOT_CAUSE_EXCEPTION));
+        }
+
+        val request = new MockHttpServletRequest();
+        val response = new MockHttpServletResponse();
+        val tgt = new MockTicketGrantingTicket("casuser");
+        ticketRegistry.addTicket(tgt);
+        ticketGrantingTicketCookieGenerator.addCookie(request, response, tgt.getId());
+        request.setCookies(response.getCookies());
+        result = performPostProfileRequest(request, response,
+            encodedAuthnRequestFor(service.getServiceId(), "https://redirect-acs.example.org/acs", SAMLConstants.SAML2_POST_BINDING_URI));
+        assertNull(result.getModelAndView());
+        assertEquals(HttpStatus.OK.value(), result.getResponse().getStatus());
+        assertTrue(result.getResponse().getContentAsString().contains("redirect-acs.example.org"));
+    }
+
+    @Test
+    @Order(2)
     void verifyRedirectRequest() throws Throwable {
         val request = new MockHttpServletRequest();
         val response = new MockHttpServletResponse();
@@ -286,5 +320,13 @@ class SSOSamlIdPPostProfileHandlerControllerTests extends BaseSamlIdPConfigurati
         authnRequest.setIssuer(issuer);
         authnRequest.setID(Saml20HexRandomIdGenerator.INSTANCE.getNewString());
         return authnRequest;
+    }
+
+    private String encodedAuthnRequestFor(final String entityId, final String acsUrl, final String binding) {
+        val authnRequest = getAuthnRequest();
+        authnRequest.getIssuer().setValue(entityId);
+        authnRequest.setAssertionConsumerServiceURL(acsUrl);
+        authnRequest.setProtocolBinding(binding);
+        return EncodingUtils.encodeBase64(SamlUtils.transformSamlObject(openSamlConfigBean, authnRequest).toString());
     }
 }
