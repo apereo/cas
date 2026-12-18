@@ -252,6 +252,14 @@ description: "Review and change SAML2 SP and IdP metadata handling (resolvers, M
   InCommon MDQ). `UrlResourceMetadataResolver` writes the backup only after the download parsed and
   passed its filters; keep it that way.
 
+## SAML2 identity provider controller errors
+
+- `AbstractSamlIdPProfileHandlerController` maps `SamlException`, `UnauthorizedServiceException` and `PrincipalException`
+  to the service error view (HTTP 400, root cause in the model) and `MissingSamlAuthnRequestException` to the SAML
+  error view. Any other exception, OpenSAML's `MessageDecodingException` included, escapes to the servlet container as
+  an HTTP 500 with a stack trace. Refuse a request with one of the mapped types and name what was missing (entity id,
+  binding, location) in the message; tests assert the root cause and its message through the `ModelAndView`.
+
 ## SAML2 identity provider session state
 
 - `saml-idp`, `saml-idp-core` and `saml-idp-web` (main and test) carry no pac4j dependency; keep it that way. Endpoints
