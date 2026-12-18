@@ -2,6 +2,7 @@ package org.apereo.cas.support.saml.web.idp.profile.sso;
 
 import module java.base;
 import org.apereo.cas.support.saml.BaseSamlIdPConfigurationTests;
+import org.apereo.cas.support.saml.SamlException;
 import org.apereo.cas.support.saml.SamlIdPConstants;
 import org.apereo.cas.support.saml.SamlProtocolConstants;
 import org.apereo.cas.support.saml.SamlUtils;
@@ -65,6 +66,9 @@ class SSOSamlIdPPostProfileHandlerControllerWithBrowserStorageTests extends Base
         assertNotNull(mv);
         assertEquals(CasWebflowConstants.VIEW_ID_SERVICE_ERROR, mv.getViewName());
         assertEquals(HttpStatus.BAD_REQUEST, mv.getStatus());
+        val error = mv.getModel().get(CasWebflowConstants.ATTRIBUTE_ERROR_ROOT_CAUSE_EXCEPTION);
+        val exception = assertInstanceOf(SamlException.class, error);
+        assertTrue(exception.getMessage().contains(SAMLConstants.SAML1_ARTIFACT_BINDING_URI));
     }
 
     private MvcResult performPostProfileRequest(final String samlRequest) throws Exception {

@@ -9,6 +9,7 @@ import org.apereo.cas.support.saml.SamlException;
 import org.apereo.cas.support.saml.SamlIdPConstants;
 import org.apereo.cas.support.saml.SamlProtocolConstants;
 import org.apereo.cas.support.saml.SamlUtils;
+import org.apereo.cas.support.saml.idp.SamlIdPSessionManager;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
 import org.apereo.cas.support.saml.services.idp.metadata.SamlRegisteredServiceMetadataAdaptor;
 import org.apereo.cas.support.saml.util.Saml20HexRandomIdGenerator;
@@ -89,6 +90,37 @@ class SSOSamlIdPPostProfileHandlerControllerTests extends BaseSamlIdPConfigurati
         assertEquals(CasWebflowConstants.VIEW_ID_SERVICE_ERROR, result.getModelAndView().getViewName());
         assertInstanceOf(SamlException.class,
             result.getModelAndView().getModel().get(CasWebflowConstants.ATTRIBUTE_ERROR_ROOT_CAUSE_EXCEPTION));
+    }
+
+    @Test
+    void verifyRedirectResponseBindingIsRefusedBeforeLogin() throws Throwable {
+        val service = getSamlRegisteredServiceFor("redirect:only:service");
+        servicesManager.save(service);
+        val request = new MockHttpServletRequest();
+        val response = new MockHttpServletResponse();
+        val authnRequest = getAuthnRequest(service.getServiceId());
+        authnRequest.setProtocolBinding(SAMLConstants.SAML2_REDIRECT_BINDING_URI);
+        val xml = SamlUtils.transformSamlObject(openSamlConfigBean, authnRequest).toString();
+
+        val result = performPostProfileRequest(request, response, EncodingUtils.encodeBase64(xml));
+        assertRefusedForBinding(result, SAMLConstants.SAML2_REDIRECT_BINDING_URI);
+        assertNoAuthenticationRequestStored(result, authnRequest);
+    }
+
+    @Test
+    void verifyRedirectBindingIsRefusedEvenWhenPostAcsSharesTheLocation() throws Throwable {
+        val service = getSamlRegisteredServiceFor("redirect:and:post:service");
+        servicesManager.save(service);
+        val request = new MockHttpServletRequest();
+        val response = new MockHttpServletResponse();
+        val authnRequest = getAuthnRequest(service.getServiceId());
+        authnRequest.setProtocolBinding(SAMLConstants.SAML2_REDIRECT_BINDING_URI);
+        authnRequest.setAssertionConsumerServiceURL("https://redirect-and-post.example.org/acs");
+        val xml = SamlUtils.transformSamlObject(openSamlConfigBean, authnRequest).toString();
+
+        val result = performPostProfileRequest(request, response, EncodingUtils.encodeBase64(xml));
+        assertRefusedForBinding(result, SAMLConstants.SAML2_REDIRECT_BINDING_URI);
+        assertNoAuthenticationRequestStored(result, authnRequest);
     }
 
     @Test
@@ -202,6 +234,25 @@ class SSOSamlIdPPostProfileHandlerControllerTests extends BaseSamlIdPConfigurati
         assertInstanceOf(PrincipalException.class, ex);
         assertEquals(CasWebflowConstants.VIEW_ID_SERVICE_ERROR, mv.getViewName());
         assertEquals(HttpStatus.BAD_REQUEST, mv.getStatus());
+    }
+
+    private static void assertRefusedForBinding(final MvcResult result, final String binding) {
+        assertEquals(HttpStatus.BAD_REQUEST.value(), result.getResponse().getStatus());
+        val mv = result.getModelAndView();
+        assertNotNull(mv);
+        assertEquals(CasWebflowConstants.VIEW_ID_SERVICE_ERROR, mv.getViewName());
+        val error = mv.getModel().get(CasWebflowConstants.ATTRIBUTE_ERROR_ROOT_CAUSE_EXCEPTION);
+        val exception = assertInstanceOf(SamlException.class, error);
+        assertTrue(exception.getMessage().contains(binding));
+    }
+
+    private void assertNoAuthenticationRequestStored(final MvcResult result, final AuthnRequest authnRequest) {
+        val request = new MockHttpServletRequest();
+        request.setSession(result.getRequest().getSession());
+        request.addParameter(SamlIdPConstants.AUTHN_REQUEST_ID, authnRequest.getID());
+        val stored = SamlIdPSessionManager.of(openSamlConfigBean, samlIdPDistributedSessionStore)
+            .fetch(request, AuthnRequest.class);
+        assertTrue(stored.isEmpty());
     }
 
     private MvcResult performPostProfileRequest(final MockHttpServletRequest request,
