@@ -82,7 +82,8 @@ than 500 queries per day & 15 queries per minute. See [FAQ](https://getipintel.n
 
 {% tab ipintelops VPNDetection %}
 
-The client IP address is looked up with [VPNDetection](https://vpndetection.io/), which needs no API key. 
+The client IP address is looked up with [VPNDetection](https://vpndetection.io/). Set `api-key` to your account's API key: 
+a free key answers the VPN flag on its quota, and an answer without the VPN flag bans the address. 
 VPN and Tor exit IP addresses are banned. Relays such as iCloud Private Relay are allowed unless configured otherwise, 
 since regular users of a browser or device often connect through one. See the service's [terms](https://vpndetection.io/terms) 
 and [privacy policy](https://vpndetection.io/privacy) for how lookups are handled.

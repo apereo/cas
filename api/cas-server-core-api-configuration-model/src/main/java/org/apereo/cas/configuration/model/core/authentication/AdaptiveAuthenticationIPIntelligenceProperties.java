@@ -105,9 +105,14 @@ public class AdaptiveAuthenticationIPIntelligenceProperties implements Serializa
 
         /**
          * Whether client IP addresses should be examined by this service.
-         * Lookups do not require an API key.
          */
         private boolean enabled;
+
+        /**
+         * API key of your VPNDetection account, sent in the {@code X-Api-Key} header.
+         * A free key answers the VPN flag on its quota; an answer without the VPN flag bans the address.
+         */
+        private String apiKey;
 
         /**
          * URL endpoint of the service to make API calls.
