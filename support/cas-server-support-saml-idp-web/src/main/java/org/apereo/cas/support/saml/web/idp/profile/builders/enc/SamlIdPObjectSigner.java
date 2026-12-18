@@ -23,7 +23,9 @@ public interface SamlIdPObjectSigner {
     String DEFAULT_BEAN_NAME = "samlObjectSigner";
 
     /**
-     * Encode a given saml object by invoking a number of outbound security handlers on the context.
+     * Sign a saml object by invoking the outbound security handlers on an outbound context built for it.
+     * The given message context is the one of the request being answered; it is read, for the authenticated-peer
+     * flag that decides whether an endpoint named by the request can be trusted, and left unchanged.
      *
      * @param <T>            the type parameter
      * @param samlObject     the saml object
@@ -32,8 +34,8 @@ public interface SamlIdPObjectSigner {
      * @param response       the response
      * @param request        the request
      * @param binding        the binding
-     * @param authnRequest   the authn request
-     * @param messageContext the message context
+     * @param authnRequest   the request being answered
+     * @param messageContext the message context of the request being answered
      * @return the saml object
      * @throws Exception the saml exception
      */

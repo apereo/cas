@@ -1408,6 +1408,9 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
 - {: .changed data-area="saml"} Stores of [SAML2 service provider metadata](../installation/SAML2-ServiceProvider-Metadata.html),
   such as MongoDB, Redis, DynamoDB or Amazon S3, are listed by the metadata endpoint under names meant for people, such as
   `Amazon S3` or `Relational Database`, rather than their class names, which the endpoint still accepts.
+- {: .fixed data-area="saml"} Signing a SAML2 response, logout request or logout response runs the outbound security
+  handlers on an outbound message context of its own. The message context of the request being answered is read and left
+  unchanged; it used to receive the signed object as its message along with the signing and endpoint subcontexts.
 
 ### Authentication Interrupts
 {: .changed data-area="ui"}

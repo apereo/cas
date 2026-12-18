@@ -123,11 +123,11 @@ public class DefaultSamlIdPObjectSigner implements SamlIdPObjectSigner {
                                            final MessageContext messageContext)
             throws Exception {
         LOGGER.trace("Attempting to encode [{}] for [{}]", samlObject.getClass().getName(), adaptor.getEntityId());
-        prepareOutboundContext(samlObject, adaptor, messageContext, binding, authnRequest);
-        prepareSecurityParametersContext(adaptor, messageContext, service);
-        prepareEndpointURLSchemeSecurityHandler(messageContext);
-        prepareSamlOutboundDestinationHandler(messageContext);
-        prepareSamlOutboundProtocolMessageSigningHandler(messageContext);
+        val outboundContext = buildOutboundContext(samlObject, adaptor, Pair.of(authnRequest, messageContext), binding);
+        prepareSecurityParametersContext(adaptor, outboundContext, service);
+        prepareEndpointURLSchemeSecurityHandler(outboundContext);
+        prepareSamlOutboundDestinationHandler(outboundContext);
+        prepareSamlOutboundProtocolMessageSigningHandler(outboundContext);
         return samlObject;
     }
 
@@ -188,27 +188,30 @@ public class DefaultSamlIdPObjectSigner implements SamlIdPObjectSigner {
     }
 
     /**
-     * Prepare outbound context.
+     * Build the outbound message context the signing handlers run on: a fresh context carrying the object to sign,
+     * the peer entity and its endpoint. The context of the request being answered is only read, for the
+     * authenticated-peer flag that decides whether an endpoint named by the request can be trusted, and is left
+     * as it was, so that it still describes the request after signing.
      *
-     * @param <T>             the type parameter
-     * @param samlObject      the saml object
-     * @param adaptor         the adaptor
-     * @param outboundContext the outbound context
-     * @param binding         the binding
-     * @param authnRequest    the authn request
-     * @throws SamlException the saml exception
+     * @param <T>                   the type parameter
+     * @param samlObject            the saml object to sign
+     * @param adaptor               the metadata of the service provider
+     * @param authenticationContext the request being answered and its message context
+     * @param binding               the binding the object is delivered with
+     * @return the outbound context
+     * @throws SamlException when no endpoint can be resolved for the binding
      */
-    protected <T extends SAMLObject> void prepareOutboundContext(
+    protected <T extends SAMLObject> MessageContext buildOutboundContext(
         final T samlObject,
         final SamlRegisteredServiceMetadataAdaptor adaptor,
-        final MessageContext outboundContext,
-        final String binding,
-        final RequestAbstractType authnRequest)
+        final Pair<? extends RequestAbstractType, MessageContext> authenticationContext,
+        final String binding)
             throws SamlException {
-
         LOGGER.trace("Outbound saml object to use is [{}]", samlObject.getClass().getName());
+        val outboundContext = new MessageContext();
         outboundContext.setMessage(samlObject);
-        SamlIdPUtils.preparePeerEntitySamlEndpointContext(Pair.of(authnRequest, outboundContext), outboundContext, adaptor, binding);
+        SamlIdPUtils.preparePeerEntitySamlEndpointContext(authenticationContext, outboundContext, adaptor, binding);
+        return outboundContext;
     }
 
     /**
