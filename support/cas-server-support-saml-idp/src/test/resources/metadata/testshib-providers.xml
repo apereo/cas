@@ -1079,5 +1079,29 @@
 
     </EntityDescriptor>
 
-</EntitiesDescriptor>
+    <EntityDescriptor entityID="redirect:only:service"
+                      xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
+                      xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">
+        <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+            <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>
+            <AssertionConsumerService index="1" isDefault="true"
+                                      Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+                                      Location="https://redirect.example.org/acs"/>
+        </SPSSODescriptor>
+    </EntityDescriptor>
 
+    <EntityDescriptor entityID="redirect:and:post:service"
+                      xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
+                      xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">
+        <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+            <NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</NameIDFormat>
+            <AssertionConsumerService index="1" isDefault="true"
+                                      Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+                                      Location="https://redirect-and-post.example.org/acs"/>
+            <AssertionConsumerService index="2"
+                                      Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+                                      Location="https://redirect-and-post.example.org/acs"/>
+        </SPSSODescriptor>
+    </EntityDescriptor>
+
+</EntitiesDescriptor>

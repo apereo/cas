@@ -1,11 +1,13 @@
 package org.apereo.cas.support.saml.web.idp.profile.builders.response;
 
 import module java.base;
+import org.apereo.cas.support.saml.SamlException;
 import org.apereo.cas.support.saml.SamlIdPConstants;
 import org.apereo.cas.support.saml.SamlIdPUtils;
 import org.apereo.cas.support.saml.idp.metadata.locator.SamlIdPSamlRegisteredServiceCriterion;
 import org.apereo.cas.support.saml.services.idp.metadata.MetadataEntityAttributeQuery;
 import org.apereo.cas.support.saml.web.idp.profile.builders.SamlProfileBuilderContext;
+import org.apereo.cas.support.saml.web.idp.profile.builders.enc.encoder.BaseHttpServletAwareSamlObjectEncoder;
 import org.apereo.cas.support.saml.web.idp.profile.builders.enc.encoder.sso.SamlResponseArtifactEncoder;
 import org.apereo.cas.support.saml.web.idp.profile.builders.enc.encoder.sso.SamlResponsePostEncoder;
 import org.apereo.cas.support.saml.web.idp.profile.builders.enc.encoder.sso.SamlResponsePostSimpleSignEncoder;
@@ -19,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import net.shibboleth.shared.resolver.CriteriaSet;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jooq.lambda.Unchecked;
 import org.opensaml.saml.common.SAMLVersion;
@@ -165,22 +168,37 @@ public class SamlProfileSaml2ResponseBuilder extends BaseSamlProfileSamlResponse
                               final String relayState) {
         LOGGER.trace("Constructing encoder based on binding [{}] for [{}]",
             context.getBinding(), context.getAdaptor().getEntityId());
-        if (context.getBinding().equalsIgnoreCase(SAMLConstants.SAML2_ARTIFACT_BINDING_URI)) {
-            val encoder = new SamlResponseArtifactEncoder(
+        val encoder = buildResponseEncoder(context);
+        return encoder.encode(context.getSamlRequest(), samlResponse, relayState, context.getMessageContext());
+    }
+
+    /**
+     * Pick the encoder for the binding decided when the authentication request arrived. There is no default:
+     * a binding without an encoder is refused, so the response is never delivered with a binding other than
+     * the one the request was validated against.
+     *
+     * @param context the build context
+     * @return the encoder for the binding of the context
+     * @throws SamlException when no encoder exists for the binding
+     */
+    protected BaseHttpServletAwareSamlObjectEncoder<Response> buildResponseEncoder(final SamlProfileBuilderContext context) {
+        val binding = context.getBinding();
+        if (Strings.CI.equals(binding, SAMLConstants.SAML2_ARTIFACT_BINDING_URI)) {
+            return new SamlResponseArtifactEncoder(
                 getConfigurationContext().getVelocityEngineFactory(),
                 context.getAdaptor(), context.getHttpRequest(), context.getHttpResponse(),
                 getConfigurationContext().getSamlArtifactMap());
-            return encoder.encode(context.getSamlRequest(), samlResponse, relayState, context.getMessageContext());
         }
-
-        if (context.getBinding().equalsIgnoreCase(SAMLConstants.SAML2_POST_SIMPLE_SIGN_BINDING_URI)) {
-            val encoder = new SamlResponsePostSimpleSignEncoder(getConfigurationContext().getVelocityEngineFactory(),
+        if (Strings.CI.equals(binding, SAMLConstants.SAML2_POST_SIMPLE_SIGN_BINDING_URI)) {
+            return new SamlResponsePostSimpleSignEncoder(getConfigurationContext().getVelocityEngineFactory(),
                 context.getAdaptor(), context.getHttpResponse(), context.getHttpRequest());
-            return encoder.encode(context.getSamlRequest(), samlResponse, relayState, context.getMessageContext());
         }
-
-        val encoder = new SamlResponsePostEncoder(getConfigurationContext().getVelocityEngineFactory(), context.getAdaptor(), context.getHttpResponse(), context.getHttpRequest());
-        return encoder.encode(context.getSamlRequest(), samlResponse, relayState, context.getMessageContext());
+        if (Strings.CI.equals(binding, SAMLConstants.SAML2_POST_BINDING_URI)) {
+            return new SamlResponsePostEncoder(getConfigurationContext().getVelocityEngineFactory(),
+                context.getAdaptor(), context.getHttpResponse(), context.getHttpRequest());
+        }
+        throw new SamlException("No encoder is available for response binding [%s] requested by [%s]"
+            .formatted(binding, context.getAdaptor().getEntityId()));
     }
 
     private void storeAttributeQueryTicketInRegistry(final Optional<Assertion> assertion, final SamlProfileBuilderContext context)

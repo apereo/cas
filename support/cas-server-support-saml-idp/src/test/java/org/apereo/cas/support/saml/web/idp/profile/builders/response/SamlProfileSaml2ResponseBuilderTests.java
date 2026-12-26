@@ -278,6 +278,24 @@ class SamlProfileSaml2ResponseBuilderTests extends BaseSamlIdPConfigurationTests
     }
 
     @Test
+    void verifySamlResponseRefusedForBindingWithoutEncoder() throws Throwable {
+        val request = buildHttpRequest();
+        val response = new MockHttpServletResponse();
+
+        val service = getSamlRegisteredServiceFor("redirect:only:service");
+        val adaptor = SamlRegisteredServiceMetadataAdaptor.get(samlRegisteredServiceCachingMetadataResolver,
+            service, service.getServiceId()).orElseThrow();
+        val authnRequest = getAuthnRequestFor(service);
+        authnRequest.setProtocolBinding(SAMLConstants.SAML2_REDIRECT_BINDING_URI);
+        val assertion = getAssertion();
+
+        val exception = assertThrows(SamlException.class, () -> buildResponse(request, response, service,
+            adaptor, authnRequest, assertion, SAMLConstants.SAML2_REDIRECT_BINDING_URI));
+        assertTrue(exception.getMessage().contains(SAMLConstants.SAML2_REDIRECT_BINDING_URI));
+        assertTrue(response.getContentAsString().isEmpty());
+    }
+
+    @Test
     void verifySamlResponseAllSignedEncryptedWithCBC() throws Throwable {
         val request = buildHttpRequest();
         val response = new MockHttpServletResponse();
