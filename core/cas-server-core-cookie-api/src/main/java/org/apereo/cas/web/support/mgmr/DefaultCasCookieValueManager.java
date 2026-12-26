@@ -103,7 +103,7 @@ public class DefaultCasCookieValueManager extends EncryptedCookieValueManager {
 
     @Override
     protected String obtainValueFromCompoundCookie(final String value, final HttpServletRequest request) {
-        val cookieParts = Splitter.on(String.valueOf(COOKIE_FIELD_SEPARATOR)).splitToList(value);
+        val cookieParts = Splitter.on(COOKIE_FIELD_SEPARATOR).limit(COOKIE_FIELDS_LENGTH).splitToList(value);
 
         val cookieValue = cookieParts.getFirst();
         if (!cookieProperties.isPinToSession()) {
