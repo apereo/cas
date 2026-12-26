@@ -10,6 +10,7 @@ import org.apereo.cas.authentication.principal.Service;
 import org.apereo.cas.authentication.principal.TestBaseDelegatedClientAuthenticationCredentialResolver;
 import org.apereo.cas.logout.slo.SingleLogoutContinuation;
 import org.apereo.cas.mock.MockTicketGrantingTicket;
+import org.apereo.cas.pac4j.client.DelegatedClientAuthenticationFailureEvaluator;
 import org.apereo.cas.services.AllAuthenticationHandlersRegisteredServiceAuthenticationPolicyCriteria;
 import org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy;
 import org.apereo.cas.services.DefaultRegisteredServiceAuthenticationPolicy;
@@ -32,6 +33,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.pac4j.core.client.BaseClient;
+import org.pac4j.core.client.Client;
+import org.pac4j.core.context.CallContext;
+import org.pac4j.core.credentials.Credentials;
+import org.pac4j.core.exception.http.SeeOtherAction;
 import org.pac4j.core.util.Pac4jConstants;
 import org.pac4j.jee.context.JEEContext;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -42,7 +48,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.i18n.LocaleChangeInterceptor;
+import org.springframework.webflow.execution.RequestContext;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /**
  * This class tests the {@link DelegatedClientAuthenticationAction} class.
@@ -294,6 +302,45 @@ class DelegatedClientAuthenticationActionTests {
             assertNotNull(continuation);
             assertNotNull(continuation.getContent());
             assertNull(continuation.getUrl());
+        }
+
+        @Test
+        void verifyLogoutRequestWithRedirect() throws Throwable {
+            val context = MockRequestContext.create(applicationContext).withUserAgent().setClientInfo();
+            val clientName = "LogoutClient";
+            val location = "https://idp.example.org/slo?SAMLResponse=abc%2Bdef&RelayState=xyz";
+            context.setParameter(Pac4jConstants.DEFAULT_CLIENT_NAME_PARAMETER, clientName);
+            val credentials = mock(Credentials.class);
+            when(credentials.isForAuthentication()).thenReturn(false);
+            WebUtils.putCredential(context, new ClientCredential(credentials, clientName));
+            val client = mock(BaseClient.class);
+            when(client.getName()).thenReturn(clientName);
+            when(client.processLogout(any(CallContext.class), same(credentials))).thenReturn(new SeeOtherAction(location));
+            val configuration = applicationContext.getBean(DelegatedClientAuthenticationConfigurationContext.BEAN_NAME,
+                DelegatedClientAuthenticationConfigurationContext.class);
+            val failureEvaluator = mock(DelegatedClientAuthenticationFailureEvaluator.class);
+            val action = new DelegatedClientAuthenticationAction(configuration, delegatedClientAuthenticationWebflowManager, failureEvaluator) {
+                @Override
+                protected Service restoreAuthenticationRequestInContext(final RequestContext requestContext, final String givenClientName) {
+                    return null;
+                }
+
+                @Override
+                protected BaseClient findDelegatedClientByName(final String name, final RequestContext requestContext) {
+                    return client;
+                }
+
+                @Override
+                protected boolean isDelegatedClientAuthorizedForService(final Client delegatedClient, final Service service,
+                                                                        final RequestContext requestContext) {
+                    return true;
+                }
+            };
+            assertEquals(CasWebflowConstants.TRANSITION_ID_LOGOUT, action.execute(context).getId());
+            val continuation = (SingleLogoutContinuation) context.getHttpServletRequest().getAttribute(SingleLogoutContinuation.class.getName());
+            assertNotNull(continuation);
+            assertEquals(HttpMethod.GET, continuation.getMethod());
+            assertEquals(location, continuation.getUrl());
         }
 
         @Test
