@@ -38,6 +38,7 @@ import org.apereo.cas.support.pac4j.authentication.DelegatedClientAuthentication
 import org.apereo.cas.support.pac4j.authentication.clients.DefaultDelegatedIdentityProviderFactory;
 import org.apereo.cas.support.pac4j.authentication.clients.DefaultDelegatedIdentityProviders;
 import org.apereo.cas.support.pac4j.authentication.clients.DelegatedClientFactoryCustomizer;
+import org.apereo.cas.support.pac4j.authentication.clients.DelegatedClientResourceCleaner;
 import org.apereo.cas.support.pac4j.authentication.clients.JdbcDelegatedIdentityProviderFactory;
 import org.apereo.cas.support.pac4j.authentication.clients.RestfulDelegatedIdentityProviderFactory;
 import org.apereo.cas.support.pac4j.authentication.handler.support.DelegatedClientAuthenticationHandler;
@@ -289,6 +290,7 @@ class DelegatedAuthenticationEventExecutionPlanConfiguration {
             final Cache<String, List<BaseClient>> clientsCache,
             final CasConfigurationProperties casProperties,
             final ObjectProvider<List<DelegatedClientFactoryCustomizer>> customizerList,
+            final ObjectProvider<DelegatedClientResourceCleaner> resourceCleaners,
             @Qualifier(CasSSLContext.BEAN_NAME)
             final CasSSLContext casSslContext) {
 
@@ -300,12 +302,13 @@ class DelegatedAuthenticationEventExecutionPlanConfiguration {
                 .orElseGet(ArrayList::new);
 
             val pac4j = casProperties.getAuthn().getPac4j();
-            if (StringUtils.isNotBlank(pac4j.getRest().getUrl())) {
-                return new RestfulDelegatedIdentityProviderFactory(customizers,
-                    casSslContext, casProperties, clientsCache, applicationContext);
-            }
-            return new DefaultDelegatedIdentityProviderFactory(casProperties,
-                customizers, casSslContext, clientsCache, applicationContext);
+            val factory = StringUtils.isNotBlank(pac4j.getRest().getUrl())
+                ? new RestfulDelegatedIdentityProviderFactory(customizers,
+                    casSslContext, casProperties, clientsCache, applicationContext)
+                : new DefaultDelegatedIdentityProviderFactory(casProperties,
+                    customizers, casSslContext, clientsCache, applicationContext);
+            factory.setResourceCleaners(resourceCleaners.orderedStream().toList());
+            return factory;
         }
     }
 
@@ -326,6 +329,7 @@ class DelegatedAuthenticationEventExecutionPlanConfiguration {
             final Cache<String, List<BaseClient>> clientsCache,
             final CasConfigurationProperties casProperties,
             final ObjectProvider<List<DelegatedClientFactoryCustomizer>> customizerList,
+            final ObjectProvider<DelegatedClientResourceCleaner> resourceCleaners,
             @Qualifier(CasSSLContext.BEAN_NAME)
             final CasSSLContext casSslContext) {
 
@@ -336,8 +340,10 @@ class DelegatedAuthenticationEventExecutionPlanConfiguration {
                 })
                 .orElseGet(ArrayList::new);
 
-            return new JdbcDelegatedIdentityProviderFactory(jdbcTemplate,
+            val factory = new JdbcDelegatedIdentityProviderFactory(jdbcTemplate,
                 casProperties, customizers, casSslContext, clientsCache, applicationContext);
+            factory.setResourceCleaners(resourceCleaners.orderedStream().toList());
+            return factory;
         }
 
         @ConditionalOnMissingBean(name = "pac4jDelegatedClientJdbcTemplate")

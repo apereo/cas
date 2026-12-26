@@ -38,13 +38,36 @@ public abstract class BaseDelegatedIdentityProviderFactory implements DelegatedI
 
     private final CasReentrantLock lock = new CasReentrantLock();
 
+    // Keep the clients owned by this factory independently of the refresh-scoped cache.
+    private final AtomicReference<List<BaseClient>> clientsToDestroy = new AtomicReference<>(List.of());
+
+    private List<DelegatedClientResourceCleaner> resourceCleaners = List.of();
+
     protected abstract List<BaseClient> load() throws Exception;
+
+    /**
+     * Set protocol-specific resource cleaners.
+     *
+     * @param cleaners the resource cleaners
+     */
+    public void setResourceCleaners(final List<DelegatedClientResourceCleaner> cleaners) {
+        this.resourceCleaners = List.copyOf(cleaners);
+    }
 
     @Override
     public void destroy() throws Exception {
-        val clients = retrieve(casProperties.getServer().getName());
-        Optional.ofNullable(clients)
-            .stream()
+        val clients = clientsToDestroy.getAndSet(List.of());
+        if (clients.isEmpty()) {
+            return;
+        }
+        for (val cleaner : resourceCleaners) {
+            try {
+                cleaner.destroy(clients);
+            } catch (final Exception e) {
+                LOGGER.warn("Unable to release delegated client resources", e);
+            }
+        }
+        clients.stream()
             .filter(Closeable.class::isInstance)
             .map(Closeable.class::cast)
             .forEach(Unchecked.consumer(Closeable::close));
@@ -72,6 +95,9 @@ public abstract class BaseDelegatedIdentityProviderFactory implements DelegatedI
     @Override
     public void store(final String key, final List<BaseClient> currentClients) {
         clientsCache.put(key, currentClients);
+        if (Objects.equals(key, casProperties.getServer().getName())) {
+            clientsToDestroy.set(List.copyOf(currentClients));
+        }
     }
 
     @Override
