@@ -11,6 +11,7 @@ import org.apereo.cas.util.spring.SpringExpressionLanguageValueResolver;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.hc.core5.http.HttpEntityContainer;
 import org.apache.hc.core5.http.HttpResponse;
 import org.springframework.http.HttpMethod;
@@ -46,9 +47,13 @@ public class VpnDetectionIPAddressIntelligenceService extends BaseIPAddressIntel
             val url = String.format(resolvedUrl, clientIpAddress);
             LOGGER.debug("Sending IP check request to [{}]", url);
 
+            val headers = StringUtils.isNotBlank(properties.getApiKey())
+                ? Map.of("X-Api-Key", properties.getApiKey())
+                : Map.<String, String>of();
             val exec = HttpExecutionRequest.builder()
                 .method(HttpMethod.GET)
                 .url(url)
+                .headers(headers)
                 .build()
                 .withoutRetry();
             response = HttpUtils.execute(exec);
@@ -66,6 +71,11 @@ public class VpnDetectionIPAddressIntelligenceService extends BaseIPAddressIntel
                     && json.get("is_relay") instanceof final Boolean relay) {
                     val banned = vpn || tor || (relay && properties.isBanRelays());
                     return banned ? IPAddressIntelligenceResponse.banned() : IPAddressIntelligenceResponse.allowed();
+                }
+                if (!json.containsKey("is_vpn") && json.get("is_tor") instanceof Boolean) {
+                    LOGGER.error("Unable to examine IP address [{}]; the response has no VPN flag. "
+                        + "Set cas.authn.adaptive.ip-intel.vpn-detection.api-key to your VPNDetection API key", clientIpAddress);
+                    return IPAddressIntelligenceResponse.banned();
                 }
                 LOGGER.error("Unable to examine IP address [{}]; unexpected response [{}]", clientIpAddress, result);
             }
