@@ -63,6 +63,31 @@ class ECPSamlIdPProfileHandlerControllerTests extends BaseSamlIdPConfigurationTe
     }
 
     @Test
+    void verifyMissingProtocolBindingDefaultsToPaos() throws Exception {
+        val headers = HttpUtils.createBasicAuthHeaders("casuser", "casuser");
+        val envelope = getEnvelope(samlRegisteredService.getServiceId(), null);
+        val xml = SamlUtils.transformSamlObject(openSamlConfigBean, envelope).toString();
+        val result = performEcpRequest(xml, headers);
+        assertEquals(HttpStatus.SC_OK, result.getResponse().getStatus());
+        assertNull(result.getRequest().getAttribute(SamlIdPConstants.REQUEST_ATTRIBUTE_ERROR));
+        assertTrue(result.getResponse().getContentAsString().contains("<saml2p:Response"));
+    }
+
+    @Test
+    void verifyNonPaosBindingIsRefused() throws Exception {
+        val headers = HttpUtils.createBasicAuthHeaders("casuser", "casuser");
+        val envelope = getEnvelope(samlRegisteredService.getServiceId(), SAMLConstants.SAML2_POST_BINDING_URI);
+        val xml = SamlUtils.transformSamlObject(openSamlConfigBean, envelope).toString();
+        val result = performEcpRequest(xml, headers);
+        assertEquals(HttpStatus.SC_OK, result.getResponse().getStatus());
+        val error = result.getRequest().getAttribute(SamlIdPConstants.REQUEST_ATTRIBUTE_ERROR);
+        assertNotNull(error);
+        assertTrue(error.toString().contains(SAMLConstants.SAML2_POST_BINDING_URI));
+        assertNotNull(result.getRequest().getAttribute(FaultString.class.getSimpleName()));
+        assertFalse(ThrottledSubmissionHandlerInterceptor.isAuthenticationFailure(result.getRequest()));
+    }
+
+    @Test
     void verifyBadAuthn() throws Exception {
         val headers = HttpUtils.createBasicAuthHeaders("xyz", "123");
         val envelope = getEnvelope(samlRegisteredService.getServiceId());
@@ -112,6 +137,10 @@ class ECPSamlIdPProfileHandlerControllerTests extends BaseSamlIdPConfigurationTe
 
 
     private Envelope getEnvelope(final String entityId) {
+        return getEnvelope(entityId, SAMLConstants.SAML2_PAOS_BINDING_URI);
+    }
+
+    private Envelope getEnvelope(final String entityId, final String protocolBinding) {
         var builder = (SOAPObjectBuilder) openSamlConfigBean.getBuilderFactory()
             .getBuilder(Envelope.DEFAULT_ELEMENT_NAME);
         var envelope = (Envelope) builder.buildObject();
@@ -124,16 +153,16 @@ class ECPSamlIdPProfileHandlerControllerTests extends BaseSamlIdPConfigurationTe
         builder = (SOAPObjectBuilder) openSamlConfigBean.getBuilderFactory()
             .getBuilder(Body.DEFAULT_ELEMENT_NAME);
         val body = (Body) builder.buildObject();
-        body.getUnknownXMLObjects().add(getAuthnRequest(entityId));
+        body.getUnknownXMLObjects().add(getAuthnRequest(entityId, protocolBinding));
         envelope.setBody(body);
         return envelope;
     }
 
-    private AuthnRequest getAuthnRequest(final String entityId) {
+    private AuthnRequest getAuthnRequest(final String entityId, final String protocolBinding) {
         var builder = (SAMLObjectBuilder) openSamlConfigBean.getBuilderFactory()
             .getBuilder(AuthnRequest.DEFAULT_ELEMENT_NAME);
         var authnRequest = (AuthnRequest) builder.buildObject();
-        authnRequest.setProtocolBinding(SAMLConstants.SAML2_PAOS_BINDING_URI);
+        authnRequest.setProtocolBinding(protocolBinding);
         builder = (SAMLObjectBuilder) openSamlConfigBean.getBuilderFactory()
             .getBuilder(Issuer.DEFAULT_ELEMENT_NAME);
         val issuer = (Issuer) builder.buildObject();

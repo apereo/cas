@@ -267,6 +267,17 @@ description: "Review and change SAML2 SP and IdP metadata handling (resolvers, M
   certificate is written into a temporary SP metadata file. Do not reintroduce a pac4j `SAML2Client` as a test SP.
 - OpenSAML 5 has no `BasicSignatureSigningParameters`; build `org.opensaml.xmlsec.SignatureSigningParameters` directly.
 
+## SAML2 response bindings
+
+- The binding of a SAML2 response is decided once, in `AbstractSamlIdPProfileHandlerController.determineProfileBinding`,
+  when the AuthnRequest arrives: the request's `ProtocolBinding` (default `getDefaultResponseBinding()`), restricted to
+  `getSupportedResponseBindings()` (HTTP-POST, HTTP-POST-SimpleSign, HTTP-Artifact for web SSO; PAOS for ECP) and backed
+  by an `AssertionConsumerService` in the SP metadata. `SamlProfileSaml2ResponseBuilder.buildResponseEncoder` has no
+  default encoder, so a binding that is validated must be one that can be delivered; do not reintroduce an HTTP-POST
+  fall-through, which is how an HTTP-Redirect request used to pass validation and fail at the callback.
+- Test SPs for binding cases live in `testshib-providers.xml`: `redirect:only:service` (one HTTP-Redirect ACS) and
+  `redirect:and:post:service` (HTTP-POST and HTTP-Redirect at the same location).
+
 ## SAML2 SOAP profiles (ECP, attribute query, artifact resolution)
 
 - SOAP endpoints answer failures with a SOAP fault and HTTP 200, so a test that only checks the status passes on a fault;

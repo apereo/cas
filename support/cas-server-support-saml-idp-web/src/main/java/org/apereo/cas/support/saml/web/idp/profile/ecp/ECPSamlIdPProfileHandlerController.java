@@ -39,8 +39,20 @@ import jakarta.servlet.http.HttpServletResponse;
 @Slf4j
 @Tag(name = "SAML2")
 public class ECPSamlIdPProfileHandlerController extends AbstractSamlIdPProfileHandlerController {
+    private static final Set<String> ECP_RESPONSE_BINDINGS = Set.of(SAMLConstants.SAML2_PAOS_BINDING_URI);
+
     public ECPSamlIdPProfileHandlerController(final SamlProfileHandlerConfigurationContext configurationContext) {
         super(configurationContext);
+    }
+
+    @Override
+    protected Set<String> getSupportedResponseBindings() {
+        return ECP_RESPONSE_BINDINGS;
+    }
+
+    @Override
+    protected String getDefaultResponseBinding() {
+        return SAMLConstants.SAML2_PAOS_BINDING_URI;
     }
 
     /**

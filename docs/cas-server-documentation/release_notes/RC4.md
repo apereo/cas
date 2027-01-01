@@ -1408,6 +1408,11 @@ one-time codes can be added when `cas.authn.mfa.simple.mail.accepted-email-patte
 - {: .changed data-area="saml"} Stores of [SAML2 service provider metadata](../installation/SAML2-ServiceProvider-Metadata.html),
   such as MongoDB, Redis, DynamoDB or Amazon S3, are listed by the metadata endpoint under names meant for people, such as
   `Amazon S3` or `Relational Database`, rather than their class names, which the endpoint still accepts.
+- {: .changed data-area="saml"} The [SAML2 identity provider](../authentication/Configuring-SAML2-Authentication.html#response-bindings)
+  decides the binding of its response once, when the authentication request arrives, and refuses a request that asks
+  for a binding it cannot deliver, such as `HTTP-Redirect`, or for a binding without an assertion consumer service in the
+  service provider metadata. Such a request used to pass validation, send the user through the login, and then fail
+  at the callback because the response was always delivered with `HTTP-POST`, with an error that named no binding.
 
 ### Authentication Interrupts
 {: .changed data-area="ui"}
