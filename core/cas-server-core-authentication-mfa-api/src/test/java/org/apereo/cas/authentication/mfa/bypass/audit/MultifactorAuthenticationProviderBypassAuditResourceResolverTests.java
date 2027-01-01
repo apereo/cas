@@ -46,6 +46,28 @@ class MultifactorAuthenticationProviderBypassAuditResourceResolverTests {
     }
 
     @Test
+    void verifyBypassedIsTheNegationOfShouldExecute() {
+        val applicationContext = new StaticApplicationContext();
+        applicationContext.refresh();
+
+        val resolver = new MultifactorAuthenticationProviderBypassAuditResourceResolver();
+        val jp = mock(JoinPoint.class);
+        val args = new Object[]{
+            MultifactorAuthenticationTestUtils.getAuthentication("casuser"),
+            MultifactorAuthenticationTestUtils.getRegisteredService(),
+            TestMultifactorAuthenticationProvider.registerProviderIntoApplicationContext(applicationContext)
+        };
+        when(jp.getArgs()).thenReturn(args);
+        when(jp.getTarget()).thenReturn(new AlwaysAllowMultifactorAuthenticationProviderBypassEvaluator(applicationContext));
+
+        val executed = resolver.resolveFrom(jp, Boolean.TRUE);
+        assertTrue(executed[0].contains("bypassed=false"));
+
+        val skipped = resolver.resolveFrom(jp, Boolean.FALSE);
+        assertTrue(skipped[0].contains("bypassed=true"));
+    }
+
+    @Test
     void verifyJsonOperation() {
         val applicationContext = new StaticApplicationContext();
         applicationContext.refresh();

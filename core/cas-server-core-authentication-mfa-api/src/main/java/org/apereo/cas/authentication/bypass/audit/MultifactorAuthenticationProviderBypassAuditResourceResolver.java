@@ -33,7 +33,8 @@ public class MultifactorAuthenticationProviderBypassAuditResourceResolver implem
             val values = new HashMap<String, Object>();
             values.put("principal", authn.getPrincipal().getId());
             values.put("provider", provider.getId());
-            values.put("bypassed", BooleanUtils.toBoolean(returnValue.toString()));
+            val shouldExecute = BooleanUtils.toBoolean(returnValue.toString());
+            values.put("bypassed", !shouldExecute);
             val bypass = (MultifactorAuthenticationProviderBypassEvaluator) jp.getTarget();
             values.put("source", bypass.getId());
             return new String[]{toResourceString(values)};
