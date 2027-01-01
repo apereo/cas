@@ -8,12 +8,18 @@ import org.apereo.cas.support.saml.SamlIdPTestUtils;
 import org.apereo.cas.support.saml.idp.metadata.locator.SamlIdPMetadataLocator;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
 import org.apereo.cas.support.saml.services.idp.metadata.SamlRegisteredServiceMetadataAdaptor;
+import org.apereo.cas.support.saml.util.Saml20HexRandomIdGenerator;
 import lombok.val;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.opensaml.messaging.context.MessageContext;
+import org.opensaml.saml.common.messaging.context.SAMLEndpointContext;
+import org.opensaml.saml.common.messaging.context.SAMLPeerEntityContext;
 import org.opensaml.saml.common.xml.SAMLConstants;
 import org.opensaml.saml.metadata.resolver.MetadataResolver;
+import org.opensaml.saml.saml2.core.Issuer;
+import org.opensaml.saml.saml2.core.Response;
+import org.opensaml.xmlsec.context.SecurityParametersContext;
 import org.opensaml.xmlsec.signature.support.SignatureConstants;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -55,6 +61,38 @@ class DefaultSamlIdPObjectSignerTests extends BaseSamlIdPConfigurationTests {
             SAMLConstants.SAML2_POST_BINDING_URI, authnRequest, new MessageContext());
         assertNotNull(encodedRequest);
 
+    }
+
+    @Test
+    void verifyInboundContextIsLeftUntouched() throws Throwable {
+        val samlRegisteredService = getSamlRegisteredServiceFor(true, true, false, "https://cassp.example.org");
+        samlRegisteredService.setId(1003);
+        samlRegisteredService.setName("ObjectSignerInboundContextTest");
+        val adaptor = SamlRegisteredServiceMetadataAdaptor.get(samlRegisteredServiceCachingMetadataResolver, samlRegisteredService,
+            samlRegisteredService.getServiceId()).orElseThrow();
+        val authnRequest = SamlIdPTestUtils.getAuthnRequest(openSamlConfigBean, samlRegisteredService);
+        val inboundContext = new MessageContext();
+        inboundContext.setMessage(authnRequest);
+        inboundContext.ensureSubcontext(SAMLPeerEntityContext.class).setAuthenticated(true);
+
+        val samlResponse = samlProfileSamlResponseBuilder.newSamlObject(Response.class);
+        samlResponse.setID(Saml20HexRandomIdGenerator.INSTANCE.getNewString());
+        val issuer = samlProfileSamlResponseBuilder.newSamlObject(Issuer.class);
+        issuer.setValue("https://cas.example.org/idp");
+        samlResponse.setIssuer(issuer);
+
+        val signed = samlIdPObjectSigner.encode(samlResponse, samlRegisteredService, adaptor,
+            new MockHttpServletResponse(), new MockHttpServletRequest(),
+            SAMLConstants.SAML2_POST_BINDING_URI, authnRequest, inboundContext);
+        assertTrue(signed.isSigned());
+        assertNotNull(signed.getDestination());
+
+        assertSame(authnRequest, inboundContext.getMessage());
+        assertNull(inboundContext.getSubcontext(SecurityParametersContext.class));
+        val peerEntityContext = inboundContext.getSubcontext(SAMLPeerEntityContext.class);
+        assertNotNull(peerEntityContext);
+        assertTrue(peerEntityContext.isAuthenticated());
+        assertNull(peerEntityContext.getSubcontext(SAMLEndpointContext.class));
     }
 
     @Test
