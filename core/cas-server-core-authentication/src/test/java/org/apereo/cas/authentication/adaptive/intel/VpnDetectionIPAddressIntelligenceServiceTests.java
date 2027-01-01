@@ -73,6 +73,23 @@ class VpnDetectionIPAddressIntelligenceServiceTests {
     }
 
     @Test
+    void verifyMissingVpnFlagIsBanned() throws Throwable {
+        val body = Map.<String, Object>of("ip", CLIENT_IP, "is_bogon", false, "is_tor", false, "is_relay", false);
+        assertTrue(examine(body, false).isBanned());
+    }
+
+    @Test
+    void verifyApiKeyIsSent() throws Throwable {
+        try (val webServer = new MockWebServer(response(false, false, false))) {
+            val received = new HashMap<String, String>();
+            webServer.headersConsumer(received::putAll);
+            webServer.start();
+            assertTrue(examine(webServer, false, "test-api-key").isAllowed());
+            assertEquals("test-api-key", received.get("X-Api-Key"));
+        }
+    }
+
+    @Test
     void verifyErrorStatus() throws Throwable {
         try (val webServer = new MockWebServer(HttpStatus.BAD_REQUEST, "{\"error\":\"not a valid IP address\"}")) {
             webServer.start();
@@ -108,9 +125,16 @@ class VpnDetectionIPAddressIntelligenceServiceTests {
     }
 
     private IPAddressIntelligenceResponse examine(final MockWebServer webServer, final boolean banRelays) throws Throwable {
+        return examine(webServer, banRelays, null);
+    }
+
+    private IPAddressIntelligenceResponse examine(final MockWebServer webServer, final boolean banRelays,
+                                                  final String apiKey)
+            throws Throwable {
         val properties = new AdaptiveAuthenticationProperties();
         properties.getIpIntel().getVpnDetection()
             .setEnabled(true)
+            .setApiKey(apiKey)
             .setBanRelays(banRelays)
             .setUrl("http://localhost:" + webServer.getPort() + "/%s");
         val service = new VpnDetectionIPAddressIntelligenceService(tenantExtractor, properties);
