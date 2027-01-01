@@ -74,6 +74,21 @@ class DefaultCasCookieValueManagerTests {
     }
 
     @Test
+    void verifyUserAgentContainingSeparator() {
+        val agent = "Mozilla/5.0 (Linux; Android 10; K) Chrome/158.0.0.0 Mobile Safari/537.36 (Ecosia android@158.0.0.0)";
+        httpServletRequest.removeHeader(HttpHeaders.USER_AGENT);
+        httpServletRequest.addHeader(HttpHeaders.USER_AGENT, agent);
+        val mgr = getCookieValueManager(new TicketGrantingCookieProperties().setPinToSession(true));
+        val encoded = mgr.buildCookieValue(VALUE, httpServletRequest);
+        assertEquals(VALUE, mgr.obtainCookieValue(encoded, httpServletRequest));
+
+        val otherAgent = new MockHttpServletRequest();
+        otherAgent.setRemoteAddr(CLIENT_IP);
+        otherAgent.addHeader(HttpHeaders.USER_AGENT, agent.replace('@', '-'));
+        assertThrows(InvalidCookieException.class, () -> mgr.obtainCookieValue(encoded, otherAgent));
+    }
+
+    @Test
     void verifySessionPinningAuthorizedOnFailure() {
         val props = new TicketGrantingCookieProperties();
         props.setAllowedIpAddressesPattern("^19.*.3.1\\d\\d");
