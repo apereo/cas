@@ -3,6 +3,7 @@ package org.apereo.cas.support.saml.web.idp.profile;
 import module java.base;
 import module java.xml;
 import org.apereo.cas.services.UnauthorizedServiceException;
+import org.apereo.cas.support.saml.SamlException;
 import org.apereo.cas.support.saml.SamlIdPConstants;
 import org.apereo.cas.support.saml.SamlProtocolConstants;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
@@ -18,7 +19,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.hc.core5.net.URIBuilder;
 import org.opensaml.messaging.context.MessageContext;
-import org.opensaml.messaging.decoder.MessageDecodingException;
 import org.opensaml.saml.common.SAMLObjectBuilder;
 import org.opensaml.saml.common.binding.SAMLBindingSupport;
 import org.opensaml.saml.common.messaging.context.SAMLBindingContext;
@@ -173,37 +173,55 @@ public class SamlIdPInitiatedProfileHandlerController extends AbstractSamlIdPPro
         return clazz.cast(Objects.requireNonNull(builder).buildObject());
     }
 
+    /**
+     * Resolve the assertion consumer service the unsolicited response is sent to: the {@code shire} parameter when
+     * given, which must be an HTTP-POST location in the service provider metadata, or the default HTTP-POST
+     * assertion consumer service of the metadata otherwise.
+     *
+     * @param request    the http request
+     * @param providerId the entity id of the service provider
+     * @param facade     the metadata of the service provider
+     * @return the assertion consumer service location
+     * @throws SamlException when the location is unknown to the metadata, or the metadata lists no HTTP-POST location
+     */
     protected String extractShire(final HttpServletRequest request, final String providerId,
-                                  final SamlRegisteredServiceMetadataAdaptor facade)
-            throws MessageDecodingException {
-        var shire = request.getParameter(SamlIdPConstants.SHIRE);
+                                  final SamlRegisteredServiceMetadataAdaptor facade) {
+        val shire = request.getParameter(SamlIdPConstants.SHIRE);
         if (StringUtils.isNotBlank(shire)) {
             val locations = facade.getAssertionConsumerServiceLocations(SAMLConstants.SAML2_POST_BINDING_URI);
             if (!locations.contains(shire)) {
                 LOGGER.warn("Assertion consumer service URL [{}] is not registered in metadata for [{}]", shire, providerId);
-                throw new MessageDecodingException("Assertion consumer service URL is not registered in service provider metadata");
+                throw new SamlException("Assertion consumer service [%s] is not a location with binding [%s] in the metadata of [%s]"
+                    .formatted(shire, SAMLConstants.SAML2_POST_BINDING_URI, providerId));
             }
-        } else {
-            LOGGER.info("Resolving service provider assertion consumer service URL for [{}] and binding [{}]",
-                providerId, SAMLConstants.SAML2_POST_BINDING_URI);
-            val acs = facade.getAssertionConsumerService(SAMLConstants.SAML2_POST_BINDING_URI);
-            shire = Optional.ofNullable(acs)
-                .map(service -> StringUtils.isBlank(service.getResponseLocation())
-                    ? service.getLocation()
-                    : service.getResponseLocation()).orElse(null);
+            return shire;
         }
-        if (StringUtils.isBlank(shire)) {
+        LOGGER.info("Resolving service provider assertion consumer service URL for [{}] and binding [{}]",
+            providerId, SAMLConstants.SAML2_POST_BINDING_URI);
+        val acs = facade.getAssertionConsumerService(SAMLConstants.SAML2_POST_BINDING_URI);
+        val location = Optional.ofNullable(acs)
+            .map(service -> StringUtils.defaultIfBlank(service.getResponseLocation(), service.getLocation()))
+            .orElse(null);
+        if (StringUtils.isBlank(location)) {
             LOGGER.warn("Unable to resolve service provider assertion consumer service URL for AuthnRequest construction for entityID: [{}]", providerId);
-            throw new MessageDecodingException("Unable to resolve SP ACS URL for AuthnRequest construction");
+            throw new SamlException("Unsolicited SSO for [%s] requires an AssertionConsumerService with binding [%s] in its metadata, and none is defined"
+                .formatted(providerId, SAMLConstants.SAML2_POST_BINDING_URI));
         }
-        return shire;
+        return location;
     }
 
-    protected String extractProviderId(final HttpServletRequest request) throws MessageDecodingException {
+    /**
+     * Read the entity id of the service provider from the {@code providerId} parameter.
+     *
+     * @param request the http request
+     * @return the entity id
+     * @throws UnauthorizedServiceException when the parameter is missing
+     */
+    protected String extractProviderId(final HttpServletRequest request) {
         val providerId = request.getParameter(SamlIdPConstants.PROVIDER_ID);
         if (StringUtils.isBlank(providerId)) {
             LOGGER.warn("No providerId parameter given in unsolicited SSO authentication request.");
-            throw new MessageDecodingException("Missing providerId");
+            throw UnauthorizedServiceException.denied("Unsolicited SSO request is missing the %s parameter".formatted(SamlIdPConstants.PROVIDER_ID));
         }
         return providerId;
     }

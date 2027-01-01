@@ -4,17 +4,17 @@ import module java.base;
 import org.apereo.cas.CasProtocolConstants;
 import org.apereo.cas.services.UnauthorizedServiceException;
 import org.apereo.cas.support.saml.BaseSamlIdPConfigurationTests;
+import org.apereo.cas.support.saml.SamlException;
 import org.apereo.cas.support.saml.SamlIdPConstants;
 import org.apereo.cas.support.saml.SamlProtocolConstants;
 import org.apereo.cas.support.saml.idp.SamlIdPSessionManager;
 import org.apereo.cas.support.saml.services.SamlRegisteredService;
-import org.apereo.cas.util.junit.Assertions;
 import org.apereo.cas.web.flow.CasWebflowConstants;
 import lombok.val;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.opensaml.messaging.decoder.MessageDecodingException;
+import org.opensaml.saml.common.xml.SAMLConstants;
 import org.opensaml.saml.saml2.core.AuthnRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -64,13 +64,15 @@ class SamlIdPInitiatedProfileHandlerControllerTests extends BaseSamlIdPConfigura
     }
 
     @Test
-    void verifyNoShire() {
+    void verifyNoShire() throws Throwable {
         val service = getSamlRegisteredServiceForTestShib();
         service.setServiceId("no:acs:service");
         servicesManager.save(service);
 
-        Assertions.assertThrowsWithRootCause(Exception.class, MessageDecodingException.class,
-            () -> performIdPInitiatedSsoRequest(SamlIdPConstants.PROVIDER_ID, service.getServiceId()));
+        val result = performIdPInitiatedSsoRequest(SamlIdPConstants.PROVIDER_ID, service.getServiceId());
+        val error = assertServiceErrorView(result, SamlException.class);
+        assertTrue(error.getMessage().contains(service.getServiceId()));
+        assertTrue(error.getMessage().contains(SAMLConstants.SAML2_POST_BINDING_URI));
     }
 
     @Test
@@ -82,11 +84,13 @@ class SamlIdPInitiatedProfileHandlerControllerTests extends BaseSamlIdPConfigura
     }
 
     @Test
-    void verifyUnregisteredShire() {
-        Assertions.assertThrowsWithRootCause(Exception.class, MessageDecodingException.class,
-            () -> performIdPInitiatedSsoRequest(
-                SamlIdPConstants.PROVIDER_ID, samlRegisteredService.getServiceId(),
-                SamlIdPConstants.SHIRE, "https://unregistered.example.org/acs"));
+    void verifyUnregisteredShire() throws Throwable {
+        val result = performIdPInitiatedSsoRequest(
+            SamlIdPConstants.PROVIDER_ID, samlRegisteredService.getServiceId(),
+            SamlIdPConstants.SHIRE, "https://unregistered.example.org/acs");
+        val error = assertServiceErrorView(result, SamlException.class);
+        assertTrue(error.getMessage().contains("https://unregistered.example.org/acs"));
+        assertTrue(error.getMessage().contains(SAMLConstants.SAML2_POST_BINDING_URI));
     }
 
     @Test
@@ -105,11 +109,11 @@ class SamlIdPInitiatedProfileHandlerControllerTests extends BaseSamlIdPConfigura
     }
 
     @Test
-    void verifyNoProvider() {
-        Assertions.assertThrowsWithRootCause(Exception.class, MessageDecodingException.class,
-            this::performIdPInitiatedSsoRequest);
+    void verifyNoProvider() throws Throwable {
+        val result = performIdPInitiatedSsoRequest();
+        val error = assertServiceErrorView(result, UnauthorizedServiceException.class);
+        assertTrue(error.getMessage().contains(SamlIdPConstants.PROVIDER_ID));
     }
-
 
     @Test
     void verifyBadService() throws Throwable {
@@ -146,6 +150,14 @@ class SamlIdPInitiatedProfileHandlerControllerTests extends BaseSamlIdPConfigura
             SamlIdPConstants.TARGET, "relay-state",
             SamlIdPConstants.TIME, String.valueOf(new Date().getTime()));
         assertEquals(HttpStatus.FOUND.value(), result.getResponse().getStatus());
+    }
+
+    private static <T extends Exception> T assertServiceErrorView(final MvcResult result, final Class<T> rootCause) {
+        assertEquals(HttpStatus.BAD_REQUEST.value(), result.getResponse().getStatus());
+        val modelAndView = result.getModelAndView();
+        assertNotNull(modelAndView);
+        assertEquals(CasWebflowConstants.VIEW_ID_SERVICE_ERROR, modelAndView.getViewName());
+        return assertInstanceOf(rootCause, modelAndView.getModel().get(CasWebflowConstants.ATTRIBUTE_ERROR_ROOT_CAUSE_EXCEPTION));
     }
 
     private MvcResult performIdPInitiatedSsoRequest(final String... parameters) throws Exception {
