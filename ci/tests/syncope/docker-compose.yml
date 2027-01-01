@@ -10,7 +10,7 @@ services:
   syncope:
     depends_on:
       - db
-    image: apache/syncope:4.1.4
+    image: apache/syncope:4.2.0
     ports:
       - "18080:8080"
     restart: always
@@ -33,7 +33,7 @@ services:
   syncope-console:
     depends_on:
       - syncope
-    image: apache/syncope-console:4.1.4
+    image: apache/syncope-console:4.2.0
     ports:
       - "28080:8080"
     restart: always
